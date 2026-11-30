@@ -10,7 +10,7 @@ class PlanService:
         self._repository = repository
 
     async def create(self, owner_id: str, request: PlanRequest) -> PlanResponse:
-        plan = await self._orchestrator.create(request)
+        plan = await self._orchestrator.create(request, owner_id=owner_id)
         self._repository.save(owner_id, plan)
         return plan
 

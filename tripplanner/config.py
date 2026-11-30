@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     email_from: str | None = None
     public_base_url: AnyHttpUrl = "http://127.0.0.1:8000"
     email_verification_ttl_minutes: int = Field(default=30, ge=5, le=1440)
+    password_reset_ttl_minutes: int = Field(default=15, ge=5, le=60)
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str | None = None
@@ -30,11 +31,17 @@ class Settings(BaseSettings):
     recorded_path: str = "recordings/plans.jsonl"
     storage_backend: Literal["memory", "sqlite", "postgres"] = "sqlite"
     sqlite_path: Path = Path("data/tripplanner.sqlite3")
+    app_log_path: Path = Path("logs/app.jsonl")
+    app_log_max_bytes: int = Field(default=5_000_000, ge=1024, le=100_000_000)
+    app_log_backup_count: int = Field(default=3, ge=1, le=20)
     database_url: SecretStr | None = None
     session_cookie_secure: bool | None = None
     session_ttl_hours: int = Field(default=336, ge=1, le=2160)
     worker_poll_seconds: float = Field(default=1, gt=0, le=30)
     worker_lease_seconds: int = Field(default=90, ge=15, le=600)
+    ai_enabled: bool = True
+    ai_jobs_per_user_per_day: int = Field(default=10, ge=1, le=1000)
+    max_concurrent_ai_requests: int = Field(default=2, ge=1, le=32)
     openai_compat_base_url: AnyHttpUrl = "https://api.openai.com/v1"
     openai_compat_api_key: SecretStr | None = None
     openai_compat_model: str = "gpt-4o-mini"
@@ -45,6 +52,12 @@ class Settings(BaseSettings):
     google_maps_api_key: SecretStr | None = None
     provider_timeout_seconds: float = Field(default=30, gt=0, le=180)
     overall_deadline_seconds: float = Field(default=45, gt=0, le=240)
+    provider_max_retries: int = Field(default=1, ge=0, le=3)
+    provider_retry_base_delay_seconds: float = Field(default=0.25, ge=0, le=5)
+    provider_retry_max_delay_seconds: float = Field(default=2, ge=0, le=10)
+    circuit_breaker_failure_threshold: int = Field(default=3, ge=1, le=20)
+    circuit_breaker_recovery_seconds: float = Field(default=30, gt=0, le=600)
+    plan_cache_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     max_context_tokens: int = Field(default=3000, ge=128, le=16000)
     max_output_tokens: int = Field(default=2000, ge=128, le=8000)
     daily_budget_usd: Decimal = Field(default=Decimal("5.00"), gt=0, max_digits=10, decimal_places=4)

@@ -59,6 +59,27 @@ class VerifyEmailRequest(StrictModel):
     token: str = Field(min_length=32, max_length=128)
 
 
+class PasswordResetRequest(StrictModel):
+    email: str = Field(min_length=3, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+            raise ValueError("Invalid email address")
+        return normalized
+
+
+class PasswordResetConfirmRequest(StrictModel):
+    token: str = Field(min_length=32, max_length=128)
+    password: str = Field(min_length=6, max_length=128)
+
+
+class DeleteAccountRequest(StrictModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
 class PlanRequest(StrictModel):
     destination: str = Field(min_length=1, max_length=100)
     origin: str | None = Field(default=None, max_length=100)
@@ -194,6 +215,26 @@ class PlanResponse(StrictModel):
     live_info: LiveTravelInfo | None = None
     source: Literal["main", "fallback", "cache", "mock", "ollama", "recorded"]
     created_at: datetime
+    version: int = Field(default=1, ge=1)
+
+
+class PlanEditRequest(StrictModel):
+    expected_version: int = Field(ge=1)
+    days: list[ItineraryDay] = Field(min_length=1, max_length=31)
+
+
+class PlanEnvelope(StrictModel):
+    plan: PlanResponse
+
+
+class PlanRevisionResponse(StrictModel):
+    version: int = Field(ge=1)
+    created_at: datetime
+    plan: PlanResponse
+
+
+class PlanRevisionsResponse(StrictModel):
+    revisions: list[PlanRevisionResponse]
 
 
 class JobStatusResponse(StrictModel):

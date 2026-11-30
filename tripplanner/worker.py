@@ -7,7 +7,8 @@ from tripplanner.ai.orchestrator import PlanOrchestrator
 from tripplanner.config import Settings
 from tripplanner.errors import ERROR_CATALOG, TripPlannerError
 from tripplanner.models import PlanRequest, PlanResponse
-from tripplanner.providers.factory import create_provider
+from tripplanner.observability import install_jsonl_logging, remove_jsonl_logging
+from tripplanner.providers.factory import create_provider, provider_fingerprint
 from tripplanner.storage.store import TripPlannerStore
 
 logger = logging.getLogger("tripplanner.worker")
@@ -36,6 +37,10 @@ class JobWorker:
             if job is None:
                 await asyncio.sleep(self._settings.worker_poll_seconds)
                 continue
+            logger.info(
+                "Job stage changed",
+                extra={"job_id": job["id"], "stage": "preparing"},
+            )
             await self.process(job)
 
     async def process(self, job: dict[str, Any]) -> None:
@@ -52,12 +57,26 @@ class JobWorker:
                 error_code="provider_unavailable",
             )
             return
+        if not self._settings.ai_enabled:
+            await self._store.update_job(
+                job_id,
+                "failed",
+                "Створення планів вимкнено адміністратором.",
+                error_code="provider_unavailable",
+            )
+            return
+        async def on_stage(status: str, message: str) -> None:
+            logger.info(
+                "Job stage changed",
+                extra={"job_id": job_id, "stage": status},
+            )
+            await self._store.update_job(job_id, status, message)
+
         generation: asyncio.Task[PlanResponse] = asyncio.create_task(
             orchestrator.create(
                 PlanRequest.model_validate(request_data),
-                on_stage=lambda status, message: self._store.update_job(
-                    job_id, status, message
-                ),
+                on_stage=on_stage,
+                owner_id=user_id,
             )
         )
         monitor = asyncio.create_task(self._monitor(job_id, generation))
@@ -70,6 +89,10 @@ class JobWorker:
                 await self._store.update_job(job_id, "cancelled", "Завдання скасовано.")
                 return
             await self._store.save_plan(job_id, user_id, plan.model_dump(mode="json"))
+            logger.info(
+                "Job stage changed",
+                extra={"job_id": job_id, "stage": "completed"},
+            )
         except asyncio.CancelledError:
             status = await self._store.get_job_status(job_id)
             if status == "cancel_requested":
@@ -81,6 +104,8 @@ class JobWorker:
                 await self._store.update_job(job_id, "cancelled", "Завдання скасовано.")
                 return
             _, message, _ = ERROR_CATALOG[exc.code]
+            if exc.retry_after is not None:
+                message = f"{message} Спробуйте повторити через {exc.retry_after} с."
             logger.info("Trip planning job failed", extra={"job_id": job_id, "code": exc.code})
             await self._store.update_job(
                 job_id, "failed", message, error_code=exc.code.value
@@ -134,13 +159,16 @@ class JobWorker:
 
 async def run_postgres_worker(settings: Settings) -> None:
     from tripplanner.ai.budget import DailyBudget
+    from tripplanner.ai.circuit_breaker import CircuitBreaker
+    from tripplanner.ai.gateway import ProviderGateway
     from tripplanner.ai.orchestrator import PlanOrchestrator
     from tripplanner.storage.postgres import PostgresDatabase
     from tripplanner.storage.store import PostgresTripPlannerStore
 
+    log_handler = install_jsonl_logging(settings)
     database = PostgresDatabase(settings)
-    await database.open()
     try:
+        await database.open()
         from tripplanner.storage.postgres import initialize_schema
 
         await initialize_schema(database)
@@ -150,13 +178,41 @@ async def run_postgres_worker(settings: Settings) -> None:
             mode: create_provider(settings, mode)
             for mode in ("mock", "ollama", "openai_compat")
         }
-        budget = DailyBudget(settings)
+        budget = DailyBudget(settings, store)
+        provider_semaphore = asyncio.Semaphore(settings.max_concurrent_ai_requests)
+        circuit_breakers = {
+            mode: CircuitBreaker(
+                settings.circuit_breaker_failure_threshold,
+                settings.circuit_breaker_recovery_seconds,
+            )
+            for mode in providers
+        }
         orchestrators = {
             mode: PlanOrchestrator(
                 provider,
                 settings,
                 budget,
-                fallback_provider=providers["mock"] if mode == "ollama" else None,
+                fallback_provider=providers["mock"] if mode != "mock" else None,
+                provider_gateway=ProviderGateway(
+                    provider,
+                    settings,
+                    circuit_breakers[mode],
+                    provider_semaphore,
+                    deadline_seconds=(
+                        settings.ollama_overall_deadline_seconds
+                        if mode == "ollama"
+                        else settings.overall_deadline_seconds
+                    ),
+                    breaker_store=store,
+                    provider_mode=mode,
+                ),
+                overall_deadline_seconds=(
+                    settings.ollama_overall_deadline_seconds
+                    if mode == "ollama"
+                    else settings.overall_deadline_seconds
+                ),
+                cache_store=store,
+                provider_fingerprint=provider_fingerprint(settings, mode),
             )
             for mode, provider in providers.items()
         }
@@ -167,7 +223,10 @@ async def run_postgres_worker(settings: Settings) -> None:
             orchestrators=orchestrators,
         ).run()
     finally:
-        await database.close()
+        try:
+            await database.close()
+        finally:
+            remove_jsonl_logging(log_handler)
 
 
 if __name__ == "__main__":

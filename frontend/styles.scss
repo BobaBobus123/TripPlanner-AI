@@ -63,6 +63,17 @@
       .account-actions { display: flex; align-items: center; gap: 12px; }
       .account-email { max-width: 220px; overflow: hidden; color: var(--muted); font-size: .85rem; text-overflow: ellipsis; white-space: nowrap; }
       .avatar { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 50%; background: #e8f4ee; color: var(--green-dark); font-size: .85rem; font-weight: 750; }
+      .account-danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: 38px; border-color: color-mix(in srgb, var(--red) 24%, var(--line)); }
+      .account-danger-zone h2 { margin-bottom: 8px; }
+      .account-danger-zone .hint { max-width: 660px; margin-bottom: 0; }
+      .danger-button { flex: 0 0 auto; border-color: var(--red); background: var(--red); color: #fff; }
+      .danger-button:hover:not(:disabled) { border-color: #852d25; background: #852d25; }
+      .delete-account-dialog { width: min(500px, calc(100vw - 32px)); padding: clamp(22px, 5vw, 34px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px rgb(0 0 0 / 24%); }
+      .delete-account-dialog::backdrop { background: rgb(12 25 21 / 58%); backdrop-filter: blur(3px); }
+      .delete-account-dialog h2 { margin-bottom: 10px; }
+      .delete-account-dialog .field { margin: 22px 0 12px; }
+      .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+      .delete-account-dialog .provider-settings-status.error { color: var(--red); }
       .content { width: min(1160px, 100%); margin: 0 auto; padding: 32px clamp(18px, 4vw, 54px) 72px; }
       h1, h2, h3, p { margin-top: 0; }
       h2 { letter-spacing: -.025em; }
@@ -200,6 +211,16 @@
       .result-day h3 { margin: 2px 0 0; font-size: .95rem; }
       .result-day ul { margin: 0; padding-left: 19px; color: #3a4b43; line-height: 1.65; }
       .badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+      .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+      .plan-editor, .plan-history { display: grid; gap: 14px; margin: 18px 0 24px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+      .plan-editor h3, .plan-history h3 { margin: 0; }
+      .plan-edit-day { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 15px; border: 1px solid var(--line); border-radius: 12px; }
+      .plan-edit-activity { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-items: end; }
+      .plan-edit-activity label { grid-column: 1 / -1; }
+      .plan-edit-activity textarea { min-height: 78px; }
+      .plan-history ol { display: grid; gap: 12px; margin: 0; padding-left: 24px; }
+      .plan-history li { padding-left: 4px; }
+      .plan-history li .button { margin-left: 12px; }
       .badge { padding: 6px 10px; border: 1px solid #dce9df; border-radius: 999px; background: #f2f8f3; color: #345b44; font-size: .78rem; font-weight: 680; }
       .warning { margin: 0 0 17px; padding: 13px 15px; border: 1px solid #f1e2bd; border-radius: 12px; background: #fff9eb; color: #70531b; line-height: 1.5; }
       .live-info { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 24px; }
@@ -299,6 +320,9 @@
         .progress-steps li { font-size: .6rem; }
         .account-email { max-width: 145px; }
         .provider-controls { grid-template-columns: 1fr; }
+        .account-danger-zone { align-items: stretch; flex-direction: column; }
+        .dialog-actions { flex-direction: column-reverse; }
+        .dialog-actions .button { width: 100%; }
       }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { scroll-behavior: auto !important; }
@@ -607,6 +631,18 @@ $focus-offset: 3px;
   color: #c7d9e0;
 }
 
+:root[data-theme="dark"] .plan-editor,
+:root[data-theme="dark"] .plan-history,
+:root[data-theme="dark"] .plan-edit-day {
+  border-color: var(--line);
+  background: #172228;
+}
+
+:root[data-theme="dark"] .plan-history li,
+:root[data-theme="dark"] .plan-edit-activity label {
+  color: var(--ink);
+}
+
 :root[data-theme="dark"] .progress-steps li::before {
   background: #344149;
 }
@@ -645,6 +681,13 @@ $focus-offset: 3px;
   .theme-toggle #theme-label {
     display: none;
   }
+}
+
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  .plan-actions, .plan-editor, .plan-history, #google-maps-info,
+  #cancel-job, .progress-steps, nav, header, footer { display: none !important; }
+  .result-day { break-inside: avoid; }
 }
 
 @media (max-width: 390px) {

@@ -1,6 +1,7 @@
 import asyncio
 import smtplib
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,10 +18,16 @@ class CapturingMailer:
     def __init__(self) -> None:
         self.recipient = ""
         self.url = ""
+        self.reset_recipient = ""
+        self.reset_url = ""
 
     async def send_verification(self, email: str, verification_url: str) -> None:
         self.recipient = email
         self.url = verification_url
+
+    async def send_password_reset(self, email: str, reset_url: str) -> None:
+        self.reset_recipient = email
+        self.reset_url = reset_url
 
 
 def test_smtp_mailer_sends_expiring_link_over_starttls(monkeypatch) -> None:
@@ -113,6 +120,48 @@ def test_smtp_failure_is_mapped_without_exposing_provider_details(monkeypatch) -
     assert "secret" not in str(error.value)
 
 
+def test_smtp_password_reset_mail_contains_expiring_one_time_link(monkeypatch) -> None:
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args) -> None:
+            return None
+
+        def ehlo(self) -> None:
+            pass
+
+        def starttls(self, **_kwargs) -> None:
+            pass
+
+        def send_message(self, message) -> None:
+            sent["message"] = message
+
+    monkeypatch.setattr("tripplanner.email.smtplib.SMTP", FakeSMTP)
+    settings = Settings(
+        email_backend="smtp",
+        email_from="no-reply@example.com",
+        smtp_host="smtp.example.com",
+        password_reset_ttl_minutes=10,
+    )
+
+    asyncio.run(
+        SMTPVerificationMailer(settings).send_password_reset(
+            "traveler@example.com",
+            "https://trips.example.com/reset-password#token=one-time-token",
+        )
+    )
+
+    assert sent["message"]["To"] == "traveler@example.com"
+    assert "10 хвилин" in sent["message"].get_content()
+    assert "one-time-token" in sent["message"].get_content()
+
+
 def test_expired_email_verification_token_is_rejected() -> None:
     app = create_app()
     with TestClient(app) as client:
@@ -190,3 +239,69 @@ def test_standard_registration_does_not_send_email() -> None:
     assert "verification_url" not in response.json()
     assert login.status_code == 200
     assert mailer.recipient == ""
+
+
+def test_password_reset_is_generic_one_time_and_revokes_old_sessions() -> None:
+    mailer = CapturingMailer()
+    app = create_app(email_sender=mailer)
+    with TestClient(app) as client:
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "traveler@example.com",
+                "password": "old-password",
+            },
+        )
+        old_login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "traveler@example.com", "password": "old-password"},
+        )
+        request = client.post(
+            "/api/v1/auth/password-reset",
+            json={"email": " TRAVELER@example.com "},
+        )
+        unknown = client.post(
+            "/api/v1/auth/password-reset",
+            json={"email": "unknown@example.com"},
+        )
+
+        token = parse_qs(urlsplit(request.json()["reset_url"]).fragment)["token"][0]
+        unknown_token = parse_qs(
+            urlsplit(unknown.json()["reset_url"]).fragment
+        )["token"][0]
+        changed = client.post(
+            "/api/v1/auth/password-reset/confirm",
+            json={"token": token, "password": "new-password"},
+        )
+        unknown_reset = client.post(
+            "/api/v1/auth/password-reset/confirm",
+            json={"token": unknown_token, "password": "new-password"},
+        )
+        old_session = client.get("/api/v1/auth/me")
+        replay = client.post(
+            "/api/v1/auth/password-reset/confirm",
+            json={"token": token, "password": "another-password"},
+        )
+        old_password_login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "traveler@example.com", "password": "old-password"},
+        )
+        new_password_login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "traveler@example.com", "password": "new-password"},
+        )
+
+    assert old_login.status_code == 200
+    assert mailer.reset_recipient == "traveler@example.com"
+    assert request.status_code == unknown.status_code == 200
+    assert request.json()["message"] == unknown.json()["message"]
+    assert request.json()["reset_url"] is not None
+    assert unknown.json()["reset_url"] is not None
+    assert request.json()["development_only"] is True
+    assert changed.status_code == 200
+    assert unknown_reset.status_code == 400
+    assert old_session.status_code == 401
+    assert replay.status_code == 400
+    assert replay.json()["error"]["code"] == "invalid_password_reset_token"
+    assert old_password_login.status_code == 401
+    assert new_password_login.status_code == 200
