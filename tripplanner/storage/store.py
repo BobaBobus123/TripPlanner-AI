@@ -1649,6 +1649,14 @@ class PostgresTripPlannerStore:
         result = dict(row)
         result["id"] = str(result["id"])
         result["user_id"] = str(result["user_id"])
+        if "plan_json" not in result:
+            plan = await (
+                await connection.execute(
+                    "SELECT plan_json FROM plans WHERE job_id = %s::uuid",
+                    (result["id"],),
+                )
+            ).fetchone()
+            result["plan_json"] = plan["plan_json"] if plan else None
         result["latest_event_id"] = (
             await (
                 await connection.execute(
