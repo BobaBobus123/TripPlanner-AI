@@ -11,6 +11,9 @@ class ErrorCode(StrEnum):
     EMAIL_NOT_VERIFIED = "email_not_verified"
     INVALID_VERIFICATION_TOKEN = "invalid_verification_token"
     EMAIL_DELIVERY_FAILED = "email_delivery_failed"
+    LOCATION_SEARCH_UNAVAILABLE = "location_search_unavailable"
+    MAPS_NOT_CONFIGURED = "maps_not_configured"
+    MAPS_PROVIDER_UNAVAILABLE = "maps_provider_unavailable"
     ACCOUNT_EXISTS = "account_exists"
     NOT_FOUND = "not_found"
     RATE_LIMITED = "rate_limited"
@@ -38,6 +41,21 @@ ERROR_CATALOG: dict[ErrorCode, tuple[int, str, bool]] = {
     ErrorCode.EMAIL_DELIVERY_FAILED: (
         503,
         "Не вдалося надіслати лист. Спробуйте повторно трохи пізніше.",
+        True,
+    ),
+    ErrorCode.LOCATION_SEARCH_UNAVAILABLE: (
+        503,
+        "Пошук напрямків тимчасово недоступний. Введіть назву міста вручну.",
+        True,
+    ),
+    ErrorCode.MAPS_NOT_CONFIGURED: (
+        503,
+        "Інтеграцію Google Maps не налаштовано. Доступні наявні відкриті джерела.",
+        False,
+    ),
+    ErrorCode.MAPS_PROVIDER_UNAVAILABLE: (
+        503,
+        "Дані Google Maps тимчасово недоступні. Перевірте налаштування API та спробуйте пізніше.",
         True,
     ),
     ErrorCode.ACCOUNT_EXISTS: (409, "Не вдалося створити обліковий запис із цими даними.", False),

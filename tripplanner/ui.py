@@ -7,301 +7,21 @@ INDEX_HTML = """<!doctype html>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TripPlanner AI — планування подорожі</title>
-    <style>
-      :root {
-        color-scheme: light;
-        font-family: Inter, "Segoe UI", sans-serif;
-        color: #172a28;
-        background: #f5f7f4;
-        font-synthesis: none;
-        --ink: #172a28;
-        --muted: #64736e;
-        --line: #e1e8e2;
-        --surface: #fff;
-        --canvas: #f5f7f4;
-        --green: #176b53;
-        --green-dark: #10513f;
-        --green-soft: #e8f4ee;
-        --amber: #92610f;
-        --red: #a63d32;
+    <script>
+      try {
+        const savedTheme = localStorage.getItem("tripplanner:theme");
+        document.documentElement.dataset.theme =
+          savedTheme === "light" || savedTheme === "dark"
+            ? savedTheme
+            : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch {
+        document.documentElement.dataset.theme = "light";
       }
-      * { box-sizing: border-box; }
-      body { margin: 0; }
-      button, input, textarea, select { font: inherit; }
-      a { color: inherit; }
-      .site-shell { min-height: 100vh; }
-      .sidebar {
-        position: fixed; inset: 0 auto 0 0; z-index: 5; display: flex; flex-direction: column;
-        width: 248px; padding: 28px 18px 20px; border-right: 1px solid var(--line);
-        background: var(--surface);
-      }
-      .brand { display: flex; align-items: center; gap: 11px; margin: 0 8px 36px; text-decoration: none; }
-      .brand-mark {
-        display: grid; width: 40px; height: 40px; place-items: center; border-radius: 14px;
-        background: var(--green); color: #fff; font-size: 1.15rem; font-weight: 800;
-      }
-      .brand-copy { display: grid; gap: 2px; }
-      .brand-copy strong { font-size: 1rem; letter-spacing: -.02em; }
-      .brand-copy small { color: var(--muted); font-size: .72rem; }
-      .nav-label { margin: 0 10px 10px; color: #8a9690; font-size: .68rem; font-weight: 750; letter-spacing: .12em; }
-      .primary-nav { display: grid; gap: 6px; }
-      .nav-link {
-        display: flex; min-height: 46px; align-items: center; gap: 12px; padding: 0 12px;
-        border-radius: 12px; color: #52615b; font-size: .92rem; font-weight: 620; text-decoration: none;
-        transition: background .16s ease, color .16s ease;
-      }
-      .nav-link:hover { background: #f3f7f4; color: var(--ink); }
-      .nav-link[aria-current="page"] { background: var(--green-soft); color: var(--green-dark); }
-      .nav-icon { display: grid; width: 25px; place-items: center; font-size: 1.05rem; }
-      .sidebar-create { display: flex; min-height: 48px; align-items: center; justify-content: center; gap: 8px; margin: 22px 4px; }
-      .sidebar-note { margin-top: auto; padding: 16px 14px; border: 1px solid var(--line); border-radius: 14px; background: #f8faf8; }
-      .sidebar-note strong { display: block; margin-bottom: 5px; font-size: .84rem; }
-      .sidebar-note p { margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
-      .main-panel { min-height: 100vh; margin-left: 248px; }
-      .topbar {
-        position: sticky; top: 0; z-index: 4; display: flex; min-height: 92px; align-items: center;
-        justify-content: space-between; gap: 20px; padding: 15px clamp(22px, 4vw, 54px);
-        border-bottom: 1px solid #e8ede8; background: rgb(255 255 255 / 92%); backdrop-filter: blur(14px);
-      }
-      .topbar-title { display: grid; gap: 4px; }
-      .eyebrow { margin: 0; color: var(--green); font-size: .69rem; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
-      .topbar h1 { margin: 0; font-size: clamp(1.1rem, 2vw, 1.38rem); letter-spacing: -.035em; }
-      .account-actions { display: flex; align-items: center; gap: 12px; }
-      .account-email { max-width: 220px; overflow: hidden; color: var(--muted); font-size: .85rem; text-overflow: ellipsis; white-space: nowrap; }
-      .avatar { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 50%; background: #e8f4ee; color: var(--green-dark); font-size: .85rem; font-weight: 750; }
-      .content { width: min(1160px, 100%); margin: 0 auto; padding: 32px clamp(18px, 4vw, 54px) 72px; }
-      h1, h2, h3, p { margin-top: 0; }
-      h2 { letter-spacing: -.025em; }
-      .intro, .hint { color: var(--muted); line-height: 1.6; }
-      .page-view { animation: page-in .22s ease-out; }
-      @keyframes page-in { from { opacity: .5; transform: translateY(5px); } to { opacity: 1; transform: none; } }
-      .welcome-panel {
-        position: relative; display: flex; min-height: 250px; align-items: center; justify-content: space-between;
-        gap: 30px; overflow: hidden; padding: clamp(28px, 5vw, 52px); border-radius: 24px;
-        background: linear-gradient(112deg, #123f35 0%, #176b53 62%, #258466 100%); color: #fff;
-      }
-      .welcome-copy { position: relative; z-index: 1; max-width: 550px; }
-      .welcome-copy .eyebrow { margin-bottom: 13px; color: #bce7d4; }
-      .welcome-copy h2 { max-width: 520px; margin-bottom: 13px; font-size: clamp(1.8rem, 3.3vw, 2.7rem); line-height: 1.08; letter-spacing: -.045em; }
-      .welcome-copy p:not(.eyebrow) { max-width: 480px; margin-bottom: 22px; color: #d7eee4; line-height: 1.6; }
-      .welcome-art { position: absolute; right: 4%; bottom: -44%; width: min(340px, 38%); aspect-ratio: 1; border: 1px solid #ffffff27; border-radius: 50%; background: #ffffff0b; }
-      .welcome-art::before, .welcome-art::after { position: absolute; content: ""; border: 1px solid #ffffff34; border-radius: 50%; }
-      .welcome-art::before { inset: 13%; }
-      .welcome-art::after { inset: 27%; background: #ffffff12; }
-      .welcome-pin { position: absolute; top: 12%; left: 45%; z-index: 1; display: grid; width: 48px; height: 48px; place-items: center; border: 6px solid #ffffff2a; border-radius: 50%; background: #d9f3e5; color: var(--green-dark); font-size: 1rem; font-weight: 800; }
-      .button {
-        display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 9px;
-        padding: 0 18px; border: 1px solid transparent; border-radius: 11px; background: var(--green);
-        color: #fff; font-weight: 720; text-decoration: none; cursor: pointer;
-        transition: transform .16s ease, background .16s ease, box-shadow .16s ease;
-      }
-      .button:hover { transform: translateY(-1px); background: var(--green-dark); box-shadow: 0 6px 16px #104b3921; }
-      .button.light { background: #fff; color: var(--green-dark); }
-      .button.light:hover { background: #eff8f2; }
-      .button.secondary { border-color: #d8e2da; background: #fff; color: #344840; }
-      .button.secondary:hover { background: #f6f9f6; }
-      .button.small { min-height: 38px; padding: 0 13px; font-size: .83rem; }
-      .button:disabled { transform: none; cursor: wait; opacity: .6; }
-      .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 20px 0 34px; }
-      .stat-card { display: flex; min-height: 112px; align-items: center; gap: 15px; padding: 18px; border: 1px solid var(--line); border-radius: 17px; background: var(--surface); }
-      .stat-icon { display: grid; width: 43px; height: 43px; flex: 0 0 auto; place-items: center; border-radius: 14px; background: var(--green-soft); color: var(--green-dark); font-size: 1.1rem; font-weight: 800; }
-      .stat-card p { margin: 0 0 4px; color: var(--muted); font-size: .78rem; }
-      .stat-card strong { display: block; font-size: 1.15rem; letter-spacing: -.02em; }
-      .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 15px; }
-      .section-heading h2 { margin: 0; font-size: 1.15rem; }
-      .text-link { color: var(--green); font-size: .88rem; font-weight: 720; text-decoration: none; }
-      .text-link:hover { text-decoration: underline; }
-      .trip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-      .trip-card { display: flex; min-height: 190px; flex-direction: column; padding: 19px; border: 1px solid var(--line); border-radius: 17px; background: var(--surface); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
-      .trip-card:hover { transform: translateY(-2px); border-color: #c9ded0; box-shadow: 0 10px 28px #17372b0d; }
-      .trip-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 17px; }
-      .trip-card h3 { margin: 0 0 6px; font-size: 1.06rem; overflow-wrap: anywhere; }
-      .trip-card-date { margin-bottom: 16px; color: var(--muted); font-size: .82rem; }
-      .trip-card .button { width: fit-content; margin-top: auto; }
-      .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: #f0f3f1; color: #596760; font-size: .71rem; font-weight: 750; white-space: nowrap; }
-      .status-pill::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
-      .status-pill[data-status="completed"] { background: var(--green-soft); color: var(--green-dark); }
-      .status-pill[data-status="failed"], .status-pill[data-status="cancelled"], .status-pill[data-status="interrupted"] { background: #fff0ed; color: var(--red); }
-      .status-pill[data-status="generating"], .status-pill[data-status="validating"], .status-pill[data-status="preparing"], .status-pill[data-status="queued"] { background: #fff5df; color: var(--amber); }
-      .empty-state { padding: 34px 20px; border: 1px dashed #cbd8ce; border-radius: 17px; background: #fbfcfb; text-align: center; }
-      .empty-icon { display: grid; width: 48px; height: 48px; margin: 0 auto 12px; place-items: center; border-radius: 16px; background: var(--green-soft); color: var(--green); font-size: 1.25rem; }
-      .empty-state h3 { margin-bottom: 6px; font-size: 1rem; }
-      .empty-state p { margin: 0 auto 17px; color: var(--muted); font-size: .87rem; line-height: 1.5; }
-      .list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-      .list-toolbar p { margin: 0; color: var(--muted); font-size: .87rem; }
-      .trip-list { display: grid; gap: 11px; }
-      .trip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 18px; padding: 17px 19px; border: 1px solid var(--line); border-radius: 15px; background: #fff; }
-      .trip-row h3 { margin: 0 0 5px; font-size: .98rem; }
-      .trip-row p { margin: 0; color: var(--muted); font-size: .8rem; }
-      .card { padding: clamp(20px, 3vw, 30px); border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: 0 6px 24px #172a2806; }
-      .new-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 19px; }
-      .new-page-copy { flex: 1 1 auto; }
-      .new-page-heading h2 { margin: 6px 0; font-size: clamp(1.45rem, 2.6vw, 1.9rem); }
-      .new-page-copy > p:not(.eyebrow) { max-width: 680px; margin: 0; color: var(--muted); line-height: 1.55; }
-      .journey-illustration {
-        flex: 0 0 min(38%, 390px); height: 150px; overflow: hidden; border: 1px solid #dce8df;
-        border-radius: 20px; background: linear-gradient(145deg, #f1f8f4, #e6f3eb);
-        box-shadow: 0 8px 24px #17372b0a;
-      }
-      .journey-illustration svg { display: block; width: 100%; height: 100%; }
-      .destination-suggestions { display: flex; flex-wrap: wrap; gap: 7px; }
-      .destination-chip {
-        min-height: 36px; padding: 0 12px; border: 1px solid #dce8df; border-radius: 999px;
-        background: #f7faf7; color: #385347; font-size: .78rem; font-weight: 680; cursor: pointer;
-        transition: border-color .16s ease, background .16s ease, transform .16s ease;
-      }
-      .destination-chip:hover { transform: translateY(-1px); border-color: #a9cdb6; background: #edf6ef; }
-      .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 0 0 28px; padding: 0; list-style: none; }
-      .steps li { display: flex; min-height: 49px; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid #e4e9e5; border-radius: 12px; color: #758078; font-size: .82rem; font-weight: 620; }
-      .steps li[aria-current="step"] { border-color: #bedac9; background: #f1f8f3; color: var(--green-dark); font-weight: 750; }
-      .steps span { display: grid; width: 27px; height: 27px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #edf1ed; font-size: .78rem; }
-      .steps li[aria-current="step"] span { background: var(--green); color: #fff; }
-      .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; }
-      .field { display: grid; align-content: start; gap: 7px; }
-      .field.full { grid-column: 1 / -1; }
-      label, legend { color: #34443d; font-size: .88rem; font-weight: 700; }
-      input, textarea, select { width: 100%; min-height: 47px; padding: 11px 13px; border: 1px solid #d6dfd8; border-radius: 11px; background: #fff; color: inherit; font-size: .94rem; transition: border-color .15s ease, box-shadow .15s ease; }
-      textarea { min-height: 100px; resize: vertical; }
-      input:focus, textarea:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px solid #a9d8bd; outline-offset: 2px; }
-      input:focus, textarea:focus, select:focus { border-color: #64a983; box-shadow: 0 0 0 3px #dcefe3; }
-      [aria-invalid="true"] { border-color: #b42318; }
-      .hint { margin: 0; font-size: .82rem; }
-      .checkbox-row { display: flex; align-items: flex-start; gap: 10px; }
-      .checkbox-row input { width: 18px; min-height: 18px; margin-top: 3px; accent-color: var(--green); }
-      .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; margin-top: 27px; }
-      .notice { margin: 16px 0 0; padding: 13px 15px; border: 1px solid #dbe8df; border-radius: 12px; background: #f2f8f4; color: #365044; line-height: 1.5; }
-      .notice.error { border-color: #f2d2ce; background: #fff3f1; color: #812018; }
-      .review { display: grid; grid-template-columns: minmax(125px, .7fr) 1.3fr; gap: 10px 16px; margin: 18px 0 0; }
-      .review dt { color: var(--muted); }
-      .review dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-      .result-day { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; padding: 20px 0; border-top: 1px solid var(--line); }
-      .result-day h3 { margin: 2px 0 0; font-size: .95rem; }
-      .result-day ul { margin: 0; padding-left: 19px; color: #3a4b43; line-height: 1.65; }
-      .badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
-      .badge { padding: 6px 10px; border: 1px solid #dce9df; border-radius: 999px; background: #f2f8f3; color: #345b44; font-size: .78rem; font-weight: 680; }
-      .warning { margin: 0 0 17px; padding: 13px 15px; border: 1px solid #f1e2bd; border-radius: 12px; background: #fff9eb; color: #70531b; line-height: 1.5; }
-      .live-info { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 24px; }
-      .live-card { min-height: 150px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(145deg, #ffffff, #f7faf8); }
-      .live-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: .92rem; }
-      .live-card ul { margin: 0; padding: 0; list-style: none; }
-      .live-card li { padding: 7px 0; border-top: 1px solid #edf1ee; color: #405148; font-size: .78rem; line-height: 1.45; }
-      .live-card li:first-child { border-top: 0; }
-      .live-card strong { display: block; color: var(--ink); }
-      .live-card .source { display: block; margin-top: 10px; color: var(--muted); font-size: .68rem; }
-      .live-source { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .72rem; line-height: 1.5; }
-      .guide-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 22px; }
-      .guide-step { padding: 12px 13px; border: 1px solid #dce8df; border-radius: 13px; background: #fbfdfb; color: #526158; font-size: .78rem; line-height: 1.45; }
-      .guide-step strong { display: block; margin-bottom: 3px; color: var(--ink); }
-      .auth-page { width: min(480px, 100%); margin: 5vh auto 0; padding: clamp(23px, 5vw, 42px); }
-      .auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; }
-      .auth-page h2 { margin-bottom: 7px; font-size: 1.6rem; }
-      .auth-page .button { width: 100%; min-height: 52px; }
-      .auth-page .field-grid { gap: 16px; }
-      .auth-page .actions { margin-top: 20px; }
-      .auth-page .text-link { display: inline-flex; min-height: 44px; align-items: center; }
-      .auth-form-actions { display: grid; gap: 10px; margin-top: 18px; }
-      .verify-actions { display: grid; gap: 12px; margin-top: 20px; }
-      .verify-resend-field { margin-top: 22px; }
-      .verify-resend-button { margin-top: 12px; }
-      .verify-link { overflow-wrap: anywhere; }
-      .service-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 22px; }
-      .service-state { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: #edf2ee; color: #53635a; font-size: .79rem; }
-      .service-state::before { width: 7px; height: 7px; border-radius: 50%; background: #a5b1a8; content: ""; }
-      .service-state[data-state="ok"]::before { background: #3c9b68; }
-      .service-state[data-state="error"] { background: #fff0e8; color: #803b12; }
-      .service-state[data-state="error"]::before { background: #b84d39; }
-      .service-check { min-height: 36px; padding: 0 12px; font-size: .78rem; }
-      .ai-mode-note { width: 100%; margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.5; }
-      .detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
-      .detail-heading h2 { margin: 4px 0 6px; font-size: clamp(1.45rem, 3vw, 2rem); overflow-wrap: anywhere; }
-      .detail-heading p { margin: 0; color: var(--muted); font-size: .88rem; }
-      .progress-card { margin-bottom: 18px; }
-      .job-summary { display: flex; align-items: center; gap: 12px; margin: 14px 0 18px; }
-      .job-message { margin: 0; color: #354a40; font-weight: 650; line-height: 1.5; }
-      .indeterminate { width: 30px; height: 30px; flex: 0 0 auto; accent-color: var(--green); }
-      .progress-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
-      .progress-steps li { display: grid; gap: 8px; color: #849088; font-size: .72rem; line-height: 1.3; }
-      .progress-steps li::before { width: 100%; height: 4px; border-radius: 99px; background: #e7ece8; content: ""; }
-      .progress-steps li[data-step-state="done"]::before { background: #64a983; }
-      .progress-steps li[data-step-state="current"]::before { background: var(--green); }
-      .progress-steps li[data-step-state="current"] { color: var(--green-dark); font-weight: 760; }
-      .job-result { margin-top: 22px; }
-      .job-result > h2 { margin-bottom: 6px; font-size: 1.25rem; }
-      .workflow-card { margin: 0 0 18px; padding: 20px 22px; border: 1px solid #dce8df; border-radius: 17px; background: #f9fbf9; }
-      .workflow-card h3 { margin: 0 0 12px; font-size: 1rem; }
-      .workflow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-      .workflow-steps li { color: var(--muted); font-size: .78rem; line-height: 1.5; }
-      .workflow-steps strong { display: block; margin-bottom: 4px; color: var(--ink); font-size: .82rem; }
-      .workflow-disclosure { margin: 14px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
-      .provider-settings { margin: 0 0 28px; }
-      .provider-settings h2 { margin: 0; font-size: 1.1rem; }
-      .provider-settings-copy { margin: 0 0 14px; color: var(--muted); font-size: .84rem; line-height: 1.5; }
-      .provider-controls { display: grid; grid-template-columns: minmax(200px, 1fr) auto; align-items: end; gap: 12px; }
-      .provider-control { display: grid; gap: 7px; }
-      .provider-settings-status { margin: 12px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }
-      .service-state[data-state="ok"] { background: #edf2ee; }
-      .account-actions button { min-height: 38px; padding: 0 12px; }
-      [hidden] { display: none !important; }
-      .site-shell:not(.is-authenticated) .sidebar, .site-shell:not(.is-authenticated) .topbar { display: none; }
-      .site-shell:not(.is-authenticated) .main-panel { margin-left: 0; }
-      @media (max-width: 980px) {
-        .sidebar { width: 220px; }
-        .main-panel { margin-left: 220px; }
-        .trip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .welcome-art { right: -2%; }
-      }
-      @media (max-width: 720px) {
-        .sidebar { inset: auto 0 0; width: auto; height: 68px; flex-direction: row; align-items: center; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); }
-        .brand, .nav-label, .sidebar-create, .sidebar-note { display: none; }
-        .primary-nav { display: grid; width: 100%; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-        .nav-link { min-height: 52px; flex-direction: column; justify-content: center; gap: 1px; padding: 3px; font-size: .68rem; }
-        .nav-icon { width: auto; font-size: 1rem; }
-        .main-panel { margin-left: 0; padding-bottom: 70px; }
-        .topbar { position: static; min-height: 76px; padding: 12px 18px; }
-        .content { padding: 20px 16px 38px; }
-        .new-page-heading { align-items: stretch; flex-direction: column; gap: 16px; }
-        .journey-illustration { flex-basis: auto; width: 100%; height: 126px; }
-        .welcome-panel { min-height: 255px; padding: 26px 23px; }
-        .welcome-art { right: -26%; bottom: -36%; width: 70%; opacity: .75; }
-        .stats-grid { grid-template-columns: 1fr; gap: 9px; margin: 14px 0 28px; }
-        .stat-card { min-height: 82px; padding: 13px 15px; }
-        .trip-grid { grid-template-columns: 1fr; }
-        .trip-card { min-height: 165px; }
-        .trip-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-        .trip-row .status-pill { grid-column: 1; grid-row: 2; justify-self: start; }
-        .trip-row .button { grid-column: 2; grid-row: 1 / span 2; }
-        .steps { gap: 5px; }
-        .steps li { min-height: 66px; flex-direction: column; justify-content: center; gap: 4px; padding: 6px 3px; text-align: center; font-size: .68rem; }
-        .field-grid { grid-template-columns: 1fr; }
-        .field.full { grid-column: auto; }
-        .review { grid-template-columns: 1fr; gap: 3px; }
-        .review dd { margin-bottom: 9px; }
-        .actions { align-items: stretch; }
-        .live-info { grid-template-columns: 1fr; }
-        .guide-strip { grid-template-columns: 1fr; }
-        .actions .button, .actions button { flex: 1 1 100%; }
-        .detail-heading { flex-direction: column; }
-        .result-day { grid-template-columns: 1fr; gap: 8px; }
-        .progress-steps { gap: 4px; }
-        .progress-steps li { font-size: .6rem; }
-        .account-email { max-width: 145px; }
-        .workflow-steps { grid-template-columns: 1fr 1fr; }
-        .provider-controls { grid-template-columns: 1fr; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        *, *::before, *::after { scroll-behavior: auto !important; }
-        .page-view { animation: none; }
-        .destination-chip, .button, .trip-card { transition: none; }
-      }
-      @media (max-width: 390px) {
-        .topbar { align-items: flex-start; }
-        .account-actions { gap: 6px; }
-        .account-email { max-width: 105px; font-size: .74rem; }
-      }
-    </style>
+    </script>
+    <link rel="stylesheet" href="/assets/app.css">
   </head>
   <body>
-    <div class="site-shell" id="site-shell">
+    <div class="site-shell tw-antialiased" id="site-shell">
       <aside class="sidebar" aria-label="Головна навігація">
         <a class="brand" href="/dashboard" data-nav>
           <span class="brand-mark" aria-hidden="true">Т</span>
@@ -326,10 +46,17 @@ INDEX_HTML = """<!doctype html>
             <p class="eyebrow" id="page-eyebrow">Ваш простір</p>
             <h1 id="page-title">Огляд подорожей</h1>
           </div>
-          <div class="account-actions" id="account-actions" hidden>
-            <span class="avatar" id="avatar-initial" aria-hidden="true"></span>
-            <span class="account-email" id="account-email"></span>
-            <button type="button" class="button secondary small" id="logout-button">Вийти</button>
+          <div class="topbar-actions">
+            <button type="button" class="button secondary small theme-toggle" id="theme-toggle" aria-pressed="false">
+              <span id="theme-icon" aria-hidden="true">☾</span>
+              <span id="theme-label">Темна тема</span>
+            </button>
+            <span id="theme-status" class="tw-sr-only" role="status" aria-live="polite"></span>
+            <div class="account-actions" id="account-actions" hidden>
+              <span class="avatar" id="avatar-initial" aria-hidden="true"></span>
+              <span class="account-email" id="account-email"></span>
+              <button type="button" class="button secondary small" id="logout-button">Вийти</button>
+            </div>
           </div>
         </header>
 
@@ -377,12 +104,12 @@ INDEX_HTML = """<!doctype html>
                   </div>
                   <div class="field full">
                     <label for="register-password">Пароль</label>
-                    <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" aria-describedby="register-password-help">
-                    <p class="hint" id="register-password-help">Щонайменше 12 символів.</p>
+                    <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="6" maxlength="128" aria-describedby="register-password-help">
+                    <p class="hint" id="register-password-help">Щонайменше 6 символів; довший пароль надійніший.</p>
                   </div>
                   <div class="field full">
                     <label for="register-password-confirm">Повторіть пароль</label>
-                    <input id="register-password-confirm" name="password_confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="128" aria-describedby="password-confirm-help">
+                    <input id="register-password-confirm" name="password_confirm" type="password" autocomplete="new-password" required minlength="6" maxlength="128" aria-describedby="password-confirm-help">
                     <p class="hint" id="password-confirm-help">Переконайтеся, що обидва паролі збігаються.</p>
                   </div>
                 </div>
@@ -444,12 +171,13 @@ INDEX_HTML = """<!doctype html>
                   <h2 id="provider-settings-title">Глобальний режим AI</h2>
                   <span class="status-pill" id="provider-mode-pill"></span>
                 </div>
-                <p class="provider-settings-copy">Режим застосовується до нових подорожей для всього застосунку. OpenAI API може тарифікувати запити; уже створені завдання завершуються в початковому режимі.</p>
+                <p class="provider-settings-copy">Режим застосовується до нових подорожей для всього застосунку. Ollama працює локально без оплати за токени; хмарний OpenAI API може тарифікувати запити. Уже створені завдання завершуються в початковому режимі.</p>
                 <div class="provider-controls" id="provider-controls" hidden>
                   <div class="provider-control">
                     <label for="provider-mode">Генератор плану</label>
                     <select id="provider-mode">
                       <option value="mock">Демонстраційний mock — без виклику AI API</option>
+                      <option value="ollama">Ollama — локальна модель, без оплати за токени</option>
                       <option value="openai_compat">OpenAI API — використовується ключ із сервера</option>
                     </select>
                   </div>
@@ -484,83 +212,62 @@ INDEX_HTML = """<!doctype html>
               <div class="new-page-heading">
                 <div class="new-page-copy">
                   <p class="eyebrow">НОВА ПОДОРОЖ</p>
-                  <h2 id="new-trip-title" tabindex="-1">Створімо план, який підійде саме вам</h2>
-                  <p>Рухайтеся крок за кроком. Ваші дані можна перевірити перед надсиланням.</p>
+                  <h2 id="new-trip-title" tabindex="-1">План подорожі під ваш ритм</h2>
+                  <p>Три короткі кроки — напрямок, ваші вподобання і перевірка перед створенням.</p>
+                  <div class="journey-meta" aria-label="Планування у три кроки">
+                    <span>3 кроки</span><span>≈ 2 хвилини</span><span>Можна змінити перед запуском</span>
+                  </div>
                 </div>
-                <div class="journey-illustration" role="img" aria-label="Літак пролітає над маршрутом, а потяг рухається колією">
-                  <svg id="travel-scene" viewBox="0 0 640 180" aria-hidden="true" focusable="false">
-                    <defs>
-                      <linearGradient id="travel-sky" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stop-color="#f8fcf8"/>
-                        <stop offset="1" stop-color="#deefe4"/>
-                      </linearGradient>
-                    </defs>
-                    <path d="M0 0h640v180H0z" fill="url(#travel-sky)"/>
-                    <circle cx="550" cy="31" r="15" fill="#f1ca74" opacity=".8"/>
-                    <path d="M25 67C119 12 211 20 286 48s175 31 324-13" fill="none" stroke="#8ebca0" stroke-dasharray="4 8" stroke-linecap="round" stroke-width="2" opacity=".8"/>
-                    <path d="M48 45c0-7 6-12 13-12 3-8 15-10 21-4 9-2 16 4 16 12H48zm169 15c0-6 5-10 11-10 3-7 13-8 18-3 7-2 13 3 13 10h-42z" fill="#fff" opacity=".8"/>
-                    <path d="M0 144h640M0 153h640" fill="none" stroke="#87aa93" stroke-width="2" opacity=".55"/>
-                    <path d="M18 139l12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20m20-20 12 20" fill="none" stroke="#87aa93" stroke-width="2" opacity=".42"/>
-                    <g fill="#cfe4d5">
-                      <path d="M287 137v-22h17v22zm22 0v-32h18v32zm25 0v-25h15v25zm23 0v-38h20v38zm27 0v-27h17v27z"/>
-                    </g>
-                    <g>
-                      <animateMotion dur="16s" repeatCount="indefinite" rotate="auto" path="M -25 75 C 105 15 205 20 288 48 S 470 76 665 34"/>
-                      <path d="M-14 0 10-7 4 0l11 4-1 3L3 4 0 11l-3-1 2-7-13-1z" fill="#176b53" stroke="#fff" stroke-linejoin="round" stroke-width="1.5"/>
-                    </g>
-                    <g>
-                      <animateTransform attributeName="transform" type="translate" from="-170 0" to="650 0" dur="20s" repeatCount="indefinite"/>
-                      <rect x="0" y="115" width="145" height="27" rx="8" fill="#176b53"/>
-                      <path d="M11 115v-12h92l24 12" fill="#258466"/>
-                      <path d="M109 105h-14v10h24z" fill="#d8efe0"/>
-                      <rect x="16" y="120" width="17" height="9" rx="2" fill="#d8efe0"/>
-                      <rect x="40" y="120" width="17" height="9" rx="2" fill="#d8efe0"/>
-                      <rect x="64" y="120" width="17" height="9" rx="2" fill="#d8efe0"/>
-                      <circle cx="27" cy="143" r="5" fill="#344c40"/>
-                      <circle cx="117" cy="143" r="5" fill="#344c40"/>
-                      <circle cx="27" cy="143" r="2" fill="#e9f4ec"/>
-                      <circle cx="117" cy="143" r="2" fill="#e9f4ec"/>
-                    </g>
-                  </svg>
-                </div>
+                <aside class="trip-preview" aria-label="Попередній підсумок подорожі">
+                  <p class="preview-kicker">ВАША ПОЇЗДКА</p>
+                  <h3 id="preview-destination">Куди вирушимо?</h3>
+                  <p class="preview-origin" id="preview-origin">Місце виїзду можна додати</p>
+                  <div class="preview-facts">
+                    <span id="preview-dates">Оберіть дати</span>
+                    <span id="preview-duration">Тривалість з’явиться тут</span>
+                    <span id="preview-budget">Бюджет на людину —</span>
+                  </div>
+                </aside>
               </div>
-              <aside class="workflow-card" aria-labelledby="workflow-title">
-                <h3 id="workflow-title">Як створюється план</h3>
-                <ol class="workflow-steps">
-                  <li><strong>1. Ваші побажання</strong>Напрямок, дати, бюджет та інтереси з цієї форми.</li>
-                  <li><strong>2. Запит до сервера</strong>Сервер формує структурований запит і передає його вибраному провайдеру.</li>
-                  <li><strong>3. Перевірка</strong>Сервер перевіряє формат, дати та відповідність результату вашому запиту.</li>
-                  <li><strong>4. Збережений план</strong>Етапи надходять у реальному часі; готовий результат можна відкрити пізніше.</li>
-                </ol>
-                <p class="workflow-disclosure">Цей сайт не підключений до чату Copilot. У режимі реального провайдера дані подорожі надсилаються налаштованому AI-сервісу. Актуальна погода, ціни та години роботи не перевіряються.</p>
-              </aside>
-              <section class="card" aria-labelledby="form-title">
+              <p class="plan-disclaimer"><strong>Важливо:</strong> планувальник пропонує маршрут та ідеї, але не бронює квитки чи житло й не підтверджує ціни, наявність або години роботи. Погода надходить від Open-Meteo, місця — з OpenStreetMap. У live-режимі побажання передаються налаштованій AI-моделі; сайт не підключений до чату Copilot.</p>
+              <section class="card new-trip-form-card" aria-labelledby="form-title">
                 <h2 id="form-title">Деталі подорожі</h2>
                 <ol class="steps" aria-label="Кроки створення плану">
                   <li aria-current="step"><span>1</span>Подорож</li>
                   <li><span>2</span>Побажання</li>
                   <li><span>3</span>Перевірка</li>
                 </ol>
-                <div class="guide-strip" aria-label="Підказка: як заповнювати план">
-                  <div class="guide-step"><strong>1. Напрямок</strong>Вкажіть місто або конкретну область.</div>
-                  <div class="guide-step"><strong>2. Побажання</strong>Додайте інтереси й обмеження у вільному вигляді.</div>
-                  <div class="guide-step"><strong>3. Перевірка</strong>Перед створенням перегляньте всі дані й змініть їх за потреби.</div>
-                </div>
                 <form id="plan-form">
+                  <div class="remember-settings">
+                    <label class="checkbox-row" for="remember-settings">
+                      <input id="remember-settings" type="checkbox">
+                      <span><strong>Запам’ятати налаштування на цьому пристрої</strong><br><span class="hint">За вашим вибором збережемо поля подорожі у браузері для наступного разу.</span></span>
+                    </label>
+                    <p class="hint remember-status" id="remember-status" role="status">За замовчуванням дані форми не зберігаються.</p>
+                  </div>
                   <section class="step-panel" data-step="1" aria-labelledby="trip-title">
                     <h3 id="trip-title">1. Куди й коли ви їдете?</h3>
-                    <p class="hint">Вкажіть напрямок, дати та спільний бюджет для всіх мандрівників.</p>
+                    <p class="hint">Оберіть напрямок зі списку або введіть вручну. Бюджет вкажіть загальний на всіх мандрівників.</p>
                     <div class="field-grid">
                       <div class="field full">
                         <label for="destination">Місто або напрямок</label>
-                        <input id="destination" name="destination" required minlength="1" maxlength="100" autocomplete="off" aria-describedby="destination-help">
+                        <input id="destination" name="destination" required minlength="1" maxlength="100" autocomplete="off" list="destination-options" placeholder="Наприклад: Прага, Чехія" aria-describedby="destination-help destination-search-status">
+                        <datalist id="destination-options"></datalist>
                         <p class="hint" id="destination-help">Наприклад: Львів або Прага</p>
+                        <p class="hint" id="destination-search-status" role="status" aria-live="polite">Введіть щонайменше 2 символи, щоб знайти місто або регіон у світі.</p>
                         <div class="destination-suggestions" role="group" aria-label="Швидкий вибір напрямку">
                           <button type="button" class="destination-chip" data-destination="Львів">Львів</button>
                           <button type="button" class="destination-chip" data-destination="Карпати">Карпати</button>
                           <button type="button" class="destination-chip" data-destination="Київ">Київ</button>
                           <button type="button" class="destination-chip" data-destination="Прага">Прага</button>
                         </div>
+                      </div>
+                      <div class="field full">
+                        <label for="origin">Звідки вирушаєте? <span class="hint">(необов’язково)</span></label>
+                        <input id="origin" name="origin" maxlength="100" autocomplete="off" list="origin-options" placeholder="Наприклад: Київ або Kyi" aria-describedby="origin-help origin-search-status">
+                        <datalist id="origin-options"></datalist>
+                        <p class="hint" id="origin-help">Місто або аеропорт допоможе точніше спланувати дорогу й надалі шукати квитки.</p>
+                        <p class="hint" id="origin-search-status" role="status" aria-live="polite">Можна пропустити й додати пізніше.</p>
                       </div>
                       <div class="field">
                         <label for="start-date">Дата початку</label>
@@ -569,16 +276,39 @@ INDEX_HTML = """<!doctype html>
                       <div class="field">
                         <label for="end-date">Дата завершення</label>
                         <input id="end-date" name="end_date" type="date" required aria-describedby="date-help">
-                        <p class="hint" id="date-help">Не більше ніж 31 календарний день.</p>
+                        <p class="hint" id="date-help">До 31 дня. Прогноз погоди зазвичай доступний лише на найближчі 16 днів.</p>
+                        <div class="date-shortcuts" role="group" aria-label="Швидко вибрати тривалість подорожі">
+                          <button type="button" class="choice-chip" data-trip-length-days="3">3 дні</button>
+                          <button type="button" class="choice-chip" data-trip-length-days="5">5 днів</button>
+                          <button type="button" class="choice-chip" data-trip-length-days="7">7 днів</button>
+                          <button type="button" class="choice-chip" data-trip-length-days="14">14 днів</button>
+                        </div>
                       </div>
                       <div class="field">
                         <label for="budget">Бюджет подорожі</label>
-                        <input id="budget" name="budget" type="number" min="0.01" max="9999999999.99" step="0.01" required>
+                        <input id="budget" name="budget" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" placeholder="Наприклад: 1200" required aria-describedby="budget-help budget-summary">
+                        <p class="hint" id="budget-help">Загальна сума на всіх мандрівників. Бронювання та актуальні ціни ще не підключені.</p>
+                        <p class="hint budget-summary" id="budget-summary" aria-live="polite"></p>
                       </div>
                       <div class="field">
-                        <label for="currency">Валюта (код із 3 літер)</label>
-                        <input id="currency" name="currency" value="USD" pattern="[A-Za-z]{3}" maxlength="3" required aria-describedby="currency-help">
-                        <p class="hint" id="currency-help">Наприклад: UAH, EUR або USD</p>
+                        <label for="currency">Валюта бюджету</label>
+                        <div class="currency-controls">
+                          <select id="currency-preset" aria-label="Швидко вибрати популярну валюту">
+                            <option value="">Популярні…</option>
+                            <option value="UAH">UAH · гривня</option>
+                            <option value="USD">USD · долар США</option>
+                            <option value="EUR">EUR · євро</option>
+                            <option value="PLN">PLN · злотий</option>
+                            <option value="CZK">CZK · чеська крона</option>
+                            <option value="GBP">GBP · фунт</option>
+                            <option value="CHF">CHF · франк</option>
+                            <option value="TRY">TRY · турецька ліра</option>
+                            <option value="JPY">JPY · єна</option>
+                            <option value="CAD">CAD · канадський долар</option>
+                          </select>
+                          <input id="currency" name="currency" value="USD" autocomplete="off" autocapitalize="characters" placeholder="Власний код" pattern="[A-Za-z]{3}" maxlength="3" required aria-describedby="currency-help">
+                        </div>
+                        <p class="hint" id="currency-help">Виберіть варіант ліворуч або введіть будь-який власний ISO-код із 3 літер. Конвертація валют не виконується.</p>
                       </div>
                       <div class="field">
                         <label for="travelers">Кількість мандрівників</label>
@@ -597,20 +327,64 @@ INDEX_HTML = """<!doctype html>
                     <div class="field-grid">
                       <div class="field full">
                         <label for="interests">Інтереси</label>
-                        <textarea id="interests" name="interests" maxlength="900" aria-describedby="interests-help" placeholder="Наприклад: архітектура&#10;місцева кухня"></textarea>
+                        <textarea id="interests" name="interests" maxlength="900" aria-describedby="interests-help interests-counter" placeholder="Наприклад: архітектура&#10;місцева кухня"></textarea>
                         <p class="hint" id="interests-help">Кожен пункт — не довший за 80 символів.</p>
+                        <p class="field-counter" id="interests-counter">0 з 10 побажань · 0 з 900 символів</p>
+                        <div class="choice-group">
+                          <p class="choice-group-label">Швидко додати інтереси</p>
+                          <div class="choice-chips" role="group" aria-label="Популярні інтереси">
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Архітектура" aria-pressed="false">Архітектура</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Місцева кухня" aria-pressed="false">Місцева кухня</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Музеї та історія" aria-pressed="false">Музеї та історія</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Природа" aria-pressed="false">Природа</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Місцеві ринки й кава" aria-pressed="false">Місцеві ринки й кава</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Мистецтво" aria-pressed="false">Мистецтво</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Відпочинок біля води" aria-pressed="false">Біля води</button>
+                          </div>
+                        </div>
+                        <p class="hint" id="preference-chip-status" role="status" aria-live="polite"></p>
                       </div>
                       <div class="field full">
                         <label for="constraints">Обмеження та важливі умови</label>
-                        <textarea id="constraints" name="constraints" maxlength="900" aria-describedby="constraints-help" placeholder="Наприклад: без тривалих піших маршрутів"></textarea>
+                        <textarea id="constraints" name="constraints" maxlength="900" aria-describedby="constraints-help constraints-counter" placeholder="Наприклад: без тривалих піших маршрутів"></textarea>
                         <p class="hint" id="constraints-help">Не додавайте секрети чи платіжні дані.</p>
+                        <p class="field-counter" id="constraints-counter">0 з 10 обмежень · 0 з 900 символів</p>
+                        <div class="choice-group">
+                          <p class="choice-group-label">Оберіть зручний темп</p>
+                          <div class="choice-chips" role="group" aria-label="Побажання до темпу подорожі">
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Спокійний темп і перерви" aria-pressed="false">Спокійний темп</button>
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Більше пішохідних маршрутів" aria-pressed="false">Більше прогулянок</button>
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Без довгих прогулянок" aria-pressed="false">Менше ходьби</button>
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Подорож із дітьми" aria-pressed="false">З дітьми</button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="travel-style">Стиль витрат</label>
+                        <select id="travel-style" name="travel_style" aria-describedby="travel-style-help">
+                          <option value="budget">Економний — більше безкоштовних і недорогих ідей</option>
+                          <option value="balanced" selected>Збалансований — розумне поєднання ціни й комфорту</option>
+                          <option value="comfort">Комфортний — менше компромісів у зручності</option>
+                        </select>
+                        <p class="hint" id="travel-style-help">Це орієнтир для маршруту, а не розрахунок цін.</p>
+                      </div>
+                      <div class="field">
+                        <label for="accommodation-type">Побажання до житла</label>
+                        <select id="accommodation-type" name="accommodation_type" aria-describedby="accommodation-help">
+                          <option value="">Не принципово</option>
+                          <option value="hotel">Готель</option>
+                          <option value="apartment">Апартаменти</option>
+                          <option value="hostel">Хостел</option>
+                          <option value="guesthouse">Гостьовий дім</option>
+                        </select>
+                        <p class="hint" id="accommodation-help">Перевага враховується в ідеях; бронювання й доступність не перевіряються.</p>
                       </div>
                       <div class="field full">
                         <label class="checkbox-row" for="weather-required">
                           <input id="weather-required" name="weather_required" type="checkbox">
                           <span>Для мене важлива інформація про погоду</span>
                         </label>
-                        <p class="hint">Актуальний прогноз погоди поки не підключений.</p>
+                        <p class="hint">Під час створення плану сервіс спробує додати Open-Meteo прогноз, якщо дати близькі. Для дальніх поїздок він недоступний.</p>
                       </div>
                     </div>
                     <div class="actions">
@@ -664,6 +438,7 @@ INDEX_HTML = """<!doctype html>
                   <button type="button" class="button secondary" id="cancel-job">Скасувати створення</button>
                 </div>
                 <div class="job-result" id="job-result" aria-live="polite"></div>
+                <section id="google-maps-info" class="google-map-info" aria-label="Google Maps: популярні місця й піший маршрут" hidden></section>
               </section>
             </section>
           </div>
@@ -675,6 +450,10 @@ INDEX_HTML = """<!doctype html>
       const status = document.querySelector("#status");
       const serviceState = document.querySelector("#service-state");
       const shell = document.querySelector("#site-shell");
+      const themeToggle = document.querySelector("#theme-toggle");
+      const themeIcon = document.querySelector("#theme-icon");
+      const themeLabel = document.querySelector("#theme-label");
+      const themeStatus = document.querySelector("#theme-status");
       const panels = [...document.querySelectorAll(".step-panel")];
       const stepMarkers = [...document.querySelectorAll(".steps li")];
       const pageTitles = {
@@ -688,28 +467,80 @@ INDEX_HTML = """<!doctype html>
       };
       const fields = {
         destination: document.querySelector("#destination"),
+        origin: document.querySelector("#origin"),
         start_date: document.querySelector("#start-date"),
         end_date: document.querySelector("#end-date"),
         budget: document.querySelector("#budget"),
         currency: document.querySelector("#currency"),
         traveler_count: document.querySelector("#travelers"),
         interests: document.querySelector("#interests"),
-        constraints: document.querySelector("#constraints")
+        constraints: document.querySelector("#constraints"),
+        travel_style: document.querySelector("#travel-style"),
+        accommodation_type: document.querySelector("#accommodation-type")
       };
+      const currencyPreset = document.querySelector("#currency-preset");
+      const budgetSummary = document.querySelector("#budget-summary");
+      const dateHelp = document.querySelector("#date-help");
+      const previewDestination = document.querySelector("#preview-destination");
+      const previewOrigin = document.querySelector("#preview-origin");
+      const previewDates = document.querySelector("#preview-dates");
+      const previewDuration = document.querySelector("#preview-duration");
+      const previewBudget = document.querySelector("#preview-budget");
+      const preferenceChipStatus = document.querySelector("#preference-chip-status");
+      const rememberSettings = document.querySelector("#remember-settings");
+      const rememberStatus = document.querySelector("#remember-status");
+      const planSettingsStorageKey = "tripplanner:plan-settings:v1";
+      let savedThemePreference = null;
+      try {
+        const theme = localStorage.getItem("tripplanner:theme");
+        if (theme === "light" || theme === "dark") savedThemePreference = theme;
+      } catch {
+        savedThemePreference = null;
+      }
+
+      function applyTheme(theme, persist = false) {
+        const nextTheme = theme === "dark" ? "dark" : "light";
+        document.documentElement.dataset.theme = nextTheme;
+        const isDark = nextTheme === "dark";
+        themeToggle.setAttribute("aria-pressed", String(isDark));
+        themeToggle.setAttribute("aria-label", isDark ? "Увімкнути світлу тему" : "Увімкнути темну тему");
+        themeToggle.title = isDark ? "Перемкнути на світлу тему" : "Перемкнути на темну тему";
+        themeIcon.textContent = isDark ? "☀" : "☾";
+        themeLabel.textContent = isDark ? "Світла тема" : "Темна тема";
+        if (persist) {
+          try {
+            localStorage.setItem("tripplanner:theme", nextTheme);
+            savedThemePreference = nextTheme;
+            themeStatus.textContent = "Вибір теми збережено.";
+          } catch {
+            themeStatus.textContent = "Тему змінено, але браузер не дозволив зберегти вибір.";
+          }
+        } else {
+          themeStatus.textContent = "";
+        }
+      }
+
+      themeToggle.addEventListener("click", () => {
+        applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
+      });
+      applyTheme(document.documentElement.dataset.theme || "light");
+      const systemThemePreference = window.matchMedia("(prefers-color-scheme: dark)");
+      systemThemePreference.addEventListener("change", (event) => {
+        if (!savedThemePreference) applyTheme(event.matches ? "dark" : "light");
+      });
+
+      const localToday = new Date();
+      localToday.setMinutes(localToday.getMinutes() - localToday.getTimezoneOffset());
+      const today = localToday.toISOString().slice(0, 10);
+      fields.start_date.min = today;
+      fields.end_date.min = today;
       document.querySelectorAll("[data-destination]").forEach((button) => {
         button.addEventListener("click", () => {
           fields.destination.value = button.dataset.destination;
+          fields.destination.dispatchEvent(new Event("input", {bubbles: true}));
           fields.destination.focus();
         });
       });
-      const travelScene = document.querySelector("#travel-scene");
-      const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
-      function syncTravelMotion() {
-        if (motionPreference.matches) travelScene.pauseAnimations();
-        else travelScene.unpauseAnimations();
-      }
-      syncTravelMotion();
-      motionPreference.addEventListener("change", syncTravelMotion);
       let currentStep = 1;
       let pendingSubmission = null;
       let currentUser = null;
@@ -720,6 +551,8 @@ INDEX_HTML = """<!doctype html>
       let activeJobId = null;
       let activeEventSource = null;
       let statusPollTimer = null;
+      let googleMapsJobId = null;
+      let googleMapsLoaded = false;
 
       function getIdempotencyKey(payload) {
         const fingerprint = JSON.stringify({
@@ -753,6 +586,177 @@ INDEX_HTML = """<!doctype html>
         }
         return fetch(url, {...options, headers, credentials: "same-origin"});
       }
+
+      function updateDateRange() {
+        const start = fields.start_date.value || today;
+        fields.end_date.min = start;
+        if (fields.end_date.value && fields.end_date.value < start) {
+          fields.end_date.value = start;
+        }
+        if (!fields.start_date.value || !fields.end_date.value) {
+          dateHelp.textContent = "До 31 дня. Прогноз погоди зазвичай доступний лише на найближчі 16 днів.";
+          syncTripLengthButtons();
+          updateTripPreview();
+          return;
+        }
+        const days = Math.round(
+          (Date.parse(fields.end_date.value) - Date.parse(fields.start_date.value)) / 86400000
+        ) + 1;
+        dateHelp.textContent = `Тривалість: ${days} дн. Максимум — 31 день; прогноз погоди — лише на найближчі 16 днів.`;
+        syncTripLengthButtons(days);
+        updateTripPreview();
+      }
+
+      function syncTripLengthButtons(duration = 0) {
+        document.querySelectorAll("[data-trip-length-days]").forEach((button) => {
+          button.setAttribute("aria-pressed", String(Number(button.dataset.tripLengthDays) === duration));
+        });
+      }
+
+      document.querySelectorAll("[data-trip-length-days]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const start = fields.start_date.value || today;
+          fields.start_date.value = start;
+          const end = new Date(`${start}T00:00:00Z`);
+          end.setUTCDate(end.getUTCDate() + Number(button.dataset.tripLengthDays) - 1);
+          fields.end_date.value = end.toISOString().slice(0, 10);
+          fields.start_date.dispatchEvent(new Event("change", {bubbles: true}));
+          fields.end_date.dispatchEvent(new Event("change", {bubbles: true}));
+        });
+      });
+
+      function formatAmount(value) {
+        return new Intl.NumberFormat("uk-UA", {maximumFractionDigits: 2}).format(value);
+      }
+
+      function updateBudgetSummary() {
+        const total = Number(fields.budget.value);
+        const travelers = Number(fields.traveler_count.value);
+        const currency = fields.currency.value.trim().toUpperCase();
+        if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(travelers) || travelers < 1) {
+          budgetSummary.textContent = "Вкажіть загальний бюджет і кількість мандрівників.";
+          updateTripPreview();
+          return;
+        }
+        budgetSummary.textContent =
+          `≈ ${formatAmount(total / travelers)} ${currency || "валюти"} на людину · ${travelers} мандр.`;
+        updateTripPreview();
+      }
+
+      function updateTripPreview() {
+        previewDestination.textContent = fields.destination.value.trim() || "Куди вирушимо?";
+        previewOrigin.textContent = fields.origin.value.trim()
+          ? `Виїзд із: ${fields.origin.value.trim()}`
+          : "Місце виїзду можна додати";
+        const start = fields.start_date.value;
+        const end = fields.end_date.value;
+        if (start && end && end >= start) {
+          const dateOptions = {day: "numeric", month: "short", timeZone: "UTC"};
+          const startLabel = new Intl.DateTimeFormat("uk-UA", dateOptions)
+            .format(new Date(`${start}T00:00:00Z`));
+          const endLabel = new Intl.DateTimeFormat("uk-UA", dateOptions)
+            .format(new Date(`${end}T00:00:00Z`));
+          const days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+          previewDates.textContent = `${startLabel} — ${endLabel}`;
+          previewDuration.textContent = `${days} дн. · ${fields.traveler_count.value || 1} мандр.`;
+        } else {
+          previewDates.textContent = "Оберіть дати";
+          previewDuration.textContent = "Тривалість з’явиться тут";
+        }
+        const total = Number(fields.budget.value);
+        const travelers = Number(fields.traveler_count.value);
+        if (Number.isFinite(total) && total > 0 && Number.isFinite(travelers) && travelers >= 1) {
+          previewBudget.textContent =
+            `≈ ${formatAmount(total / travelers)} ${fields.currency.value.trim().toUpperCase()} на людину`;
+        } else {
+          previewBudget.textContent = "Бюджет на людину —";
+        }
+      }
+
+      function syncCurrencyPreset() {
+        const code = fields.currency.value.trim().toUpperCase();
+        currencyPreset.value = Array.from(currencyPreset.options)
+          .some((option) => option.value === code) ? code : "";
+      }
+
+      currencyPreset.addEventListener("change", () => {
+        if (!currencyPreset.value) return;
+        fields.currency.value = currencyPreset.value;
+        fields.currency.dispatchEvent(new Event("input", {bubbles: true}));
+      });
+
+      fields.start_date.addEventListener("change", updateDateRange);
+      fields.end_date.addEventListener("change", updateDateRange);
+      fields.budget.addEventListener("input", updateBudgetSummary);
+      fields.traveler_count.addEventListener("input", updateBudgetSummary);
+      fields.currency.addEventListener("input", () => {
+        syncCurrencyPreset();
+        updateBudgetSummary();
+      });
+      syncCurrencyPreset();
+      updateBudgetSummary();
+
+      function attachLocationSearch(field, options, status, label) {
+        let timer = null;
+        let controller = null;
+        field.addEventListener("input", () => {
+          window.clearTimeout(timer);
+          if (controller) controller.abort();
+          options.replaceChildren();
+          const query = field.value.trim();
+          if (query.length < 2) {
+            status.textContent = `Введіть щонайменше 2 символи, щоб знайти ${label}, або продовжуйте вручну.`;
+            return;
+          }
+          status.textContent = `Шукаємо ${label}…`;
+          timer = window.setTimeout(async () => {
+            const currentController = new AbortController();
+            controller = currentController;
+            try {
+              const response = await apiFetch(
+                `/api/v1/destinations/search?q=${encodeURIComponent(query)}`,
+                {signal: currentController.signal}
+              );
+              const body = await response.json();
+              if (!response.ok) {
+                throw new Error(body.error?.message || `Не вдалося знайти ${label}.`);
+              }
+              if (field.value.trim() !== query) return;
+              const suggestions = Array.isArray(body.suggestions)
+                ? body.suggestions.filter((suggestion) => typeof suggestion === "string")
+                : [];
+              for (const suggestion of suggestions) {
+                const option = document.createElement("option");
+                option.value = suggestion;
+                options.append(option);
+              }
+              status.textContent = suggestions.length
+                ? `Знайдено варіантів: ${suggestions.length}. Оберіть зі списку або продовжуйте вводити вручну.`
+                : "Збігів не знайдено. Можна ввести назву вручну.";
+            } catch (error) {
+              if (error instanceof Error && error.name === "AbortError") return;
+              status.textContent = error instanceof Error && error.name !== "TypeError"
+                ? error.message
+                : `Пошук тимчасово недоступний. Введіть ${label} вручну.`;
+            } finally {
+              if (controller === currentController) controller = null;
+            }
+          }, 300);
+        });
+      }
+
+      attachLocationSearch(
+        fields.destination,
+        document.querySelector("#destination-options"),
+        document.querySelector("#destination-search-status"),
+        "місто або регіон"
+      );
+      attachLocationSearch(
+        fields.origin,
+        document.querySelector("#origin-options"),
+        document.querySelector("#origin-search-status"),
+        "місто або аеропорт відправлення"
+      );
 
       function showWorkspace(user) {
         currentUser = user;
@@ -998,14 +1002,21 @@ INDEX_HTML = """<!doctype html>
           currentProviderMode = settings.mode;
           const modeSelect = document.querySelector("#provider-mode");
           const saveButton = document.querySelector("#save-provider-mode");
+          const ollamaOption = modeSelect.querySelector('option[value="ollama"]');
           const openAiOption = modeSelect.querySelector('option[value="openai_compat"]');
+          ollamaOption.disabled = !settings.available_modes.includes("ollama");
           openAiOption.disabled = !settings.available_modes.includes("openai_compat");
           modeSelect.value = settings.mode;
           saveButton.disabled = modeSelect.value === settings.mode;
           controls.hidden = !settings.is_admin;
           panel.hidden = !settings.is_admin && settings.admin_configured;
 
-          const modeName = settings.mode === "mock" ? "Демонстраційний mock" : "OpenAI API";
+          const modeNames = {
+            mock: "Демонстраційний mock",
+            ollama: "Локальна Ollama",
+            openai_compat: "OpenAI API"
+          };
+          const modeName = modeNames[settings.mode] || "AI-провайдер";
           const modePill = document.querySelector("#provider-mode-pill");
           modePill.textContent = modeName;
           modePill.dataset.status = settings.mode === "mock" ? "queued" : "completed";
@@ -1013,7 +1024,9 @@ INDEX_HTML = """<!doctype html>
           if (!settings.admin_configured) {
             message.textContent = "Панель власника не активована. Додайте APP_ADMIN_EMAIL зі своєю адресою облікового запису до локального .env і перезапустіть сервер.";
           } else if (settings.is_admin && !settings.available_modes.includes("openai_compat")) {
-            message.textContent = "OpenAI API поки недоступний: додайте OPENAI_COMPAT_API_KEY та актуальні INPUT_COST_PER_MILLION_TOKENS і OUTPUT_COST_PER_MILLION_TOKENS у .env. Не вставляйте ключ у браузер.";
+            message.textContent = settings.available_modes.includes("ollama")
+              ? "Ollama доступна локально без API-ключа. Для хмарного OpenAI API додайте його ключ і актуальні ціни токенів у .env."
+              : "OpenAI API поки недоступний: додайте OPENAI_COMPAT_API_KEY та актуальні INPUT_COST_PER_MILLION_TOKENS і OUTPUT_COST_PER_MILLION_TOKENS у .env. Не вставляйте ключ у браузер.";
           } else if (settings.is_admin) {
             const model = settings.model ? ` Модель: ${settings.model}.` : "";
             message.textContent = `${modeName} діє для нових завдань у всьому застосунку.${model}`;
@@ -1264,8 +1277,21 @@ INDEX_HTML = """<!doctype html>
         cancelButton.hidden = terminal;
         cancelButton.disabled = job.status === "cancel_requested";
         const target = document.querySelector("#job-result");
+        const googleMapsPanel = document.querySelector("#google-maps-info");
+        if (googleMapsJobId !== job.id) {
+          googleMapsJobId = job.id;
+          googleMapsLoaded = false;
+          googleMapsPanel.replaceChildren();
+          googleMapsPanel.hidden = true;
+        }
         target.replaceChildren();
-        if (job.status === "completed" && job.plan) displayPlan(job.plan, target);
+        if (job.status === "completed" && job.plan) {
+          displayPlan(job.plan, target);
+          if (!googleMapsLoaded) {
+            googleMapsLoaded = true;
+            void loadGoogleMapsInfo(job.id, googleMapsPanel);
+          }
+        }
         if (job.status === "interrupted") {
           const note = document.createElement("p");
           note.className = "notice error";
@@ -1420,6 +1446,132 @@ INDEX_HTML = """<!doctype html>
         return value.split(/[\\n,]/).map((item) => item.trim()).filter(Boolean);
       }
 
+      function syncPreferenceButtons(fieldName) {
+        const field = fields[fieldName];
+        if (!field) return;
+        const selected = new Set(parseList(field.value).map((value) => value.toLocaleLowerCase()));
+        document.querySelectorAll(`[data-preference-field="${fieldName}"]`).forEach((button) => {
+          const value = button.dataset.preferenceValue.toLocaleLowerCase();
+          button.setAttribute("aria-pressed", String(selected.has(value)));
+        });
+      }
+
+      document.querySelectorAll("[data-preference-field]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const field = fields[button.dataset.preferenceField];
+          const value = button.dataset.preferenceValue;
+          if (!field || !value) return;
+          const values = parseList(field.value);
+          const selectedIndex = values.findIndex(
+            (item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()
+          );
+          if (selectedIndex === -1) {
+            if (values.length >= 10) {
+              preferenceChipStatus.textContent = "Можна додати не більше ніж 10 пунктів у кожному списку.";
+              return;
+            }
+            values.push(value);
+          } else {
+            values.splice(selectedIndex, 1);
+          }
+          preferenceChipStatus.textContent = "";
+          field.value = values.join("\\n");
+          field.dispatchEvent(new Event("input", {bubbles: true}));
+          field.focus();
+        });
+      });
+      fields.interests.addEventListener("input", () => syncPreferenceButtons("interests"));
+      fields.constraints.addEventListener("input", () => syncPreferenceButtons("constraints"));
+      syncPreferenceButtons("interests");
+      syncPreferenceButtons("constraints");
+
+      function updatePreferenceCounters() {
+        for (const [fieldName, label] of [["interests", "побажань"], ["constraints", "обмежень"]]) {
+          const field = fields[fieldName];
+          const items = parseList(field.value);
+          const counter = document.querySelector(`#${fieldName}-counter`);
+          counter.textContent = `${items.length} з 10 ${label} · ${field.value.length} з 900 символів`;
+          counter.dataset.overLimit = String(
+            items.length > 10 || items.some((item) => item.length > 80) || field.value.length >= 900
+          );
+        }
+      }
+
+      function savePlanPreferences() {
+        if (!rememberSettings.checked) return;
+        try {
+          localStorage.setItem(planSettingsStorageKey, JSON.stringify({
+            remember: true,
+            destination: fields.destination.value,
+            origin: fields.origin.value,
+            start_date: fields.start_date.value,
+            end_date: fields.end_date.value,
+            budget: fields.budget.value,
+            currency: fields.currency.value,
+            traveler_count: fields.traveler_count.value,
+            interests: fields.interests.value,
+            constraints: fields.constraints.value,
+            weather_required: document.querySelector("#weather-required").checked
+          }));
+          rememberStatus.textContent = "Налаштування збережені лише у цьому браузері.";
+        } catch {
+          rememberStatus.textContent = "Браузер не дозволив зберегти налаштування на цьому пристрої.";
+        }
+      }
+
+      function restorePlanPreferences() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(planSettingsStorageKey) || "null");
+          if (!saved || saved.remember !== true) return;
+          rememberSettings.checked = true;
+          for (const [name, field] of Object.entries(fields)) {
+            if (typeof saved[name] === "string") field.value = saved[name];
+          }
+          if (typeof saved.traveler_count === "string") {
+            fields.traveler_count.value = saved.traveler_count;
+          }
+          if (saved.start_date && saved.start_date < today) {
+            fields.start_date.value = "";
+            fields.end_date.value = "";
+          } else if (saved.end_date && saved.end_date < saved.start_date) {
+            fields.end_date.value = "";
+          }
+          if (typeof saved.weather_required === "boolean") {
+            document.querySelector("#weather-required").checked = saved.weather_required;
+          }
+          updateDateRange();
+          updateBudgetSummary();
+          syncPreferenceButtons("interests");
+          syncPreferenceButtons("constraints");
+          syncCurrencyPreset();
+          updatePreferenceCounters();
+          rememberStatus.textContent = "Збережені налаштування відновлено. Перевірте дати перед створенням плану.";
+        } catch {
+          rememberStatus.textContent = "Не вдалося прочитати збережені налаштування; заповніть форму вручну.";
+        }
+      }
+
+      rememberSettings.addEventListener("change", () => {
+        if (rememberSettings.checked) {
+          savePlanPreferences();
+          return;
+        }
+        try {
+          localStorage.removeItem(planSettingsStorageKey);
+          rememberStatus.textContent = "Збережені налаштування видалено з цього браузера.";
+        } catch {
+          rememberStatus.textContent = "Браузер не дозволив видалити збережені налаштування.";
+        }
+      });
+      form.addEventListener("input", () => {
+        updatePreferenceCounters();
+        updateTripPreview();
+        savePlanPreferences();
+      });
+      form.addEventListener("change", savePlanPreferences);
+      restorePlanPreferences();
+      updatePreferenceCounters();
+
       function validateStepOne() {
         const destination = fields.destination;
         destination.setCustomValidity(destination.value.trim() ? "" : "Введіть напрямок подорожі.");
@@ -1459,6 +1611,7 @@ INDEX_HTML = """<!doctype html>
       function requestPayload() {
         return {
           destination: fields.destination.value.trim(),
+          origin: fields.origin.value.trim() || null,
           start_date: fields.start_date.value,
           end_date: fields.end_date.value,
           budget: Number(fields.budget.value),
@@ -1466,6 +1619,8 @@ INDEX_HTML = """<!doctype html>
           traveler_count: Number(fields.traveler_count.value),
           interests: parseList(fields.interests.value),
           constraints: parseList(fields.constraints.value),
+          travel_style: fields.travel_style.value,
+          accommodation_type: fields.accommodation_type.value || null,
           weather_required: document.querySelector("#weather-required").checked
         };
       }
@@ -1474,12 +1629,25 @@ INDEX_HTML = """<!doctype html>
         const payload = requestPayload();
         const entries = [
           ["Напрямок", payload.destination],
+          ["Звідки", payload.origin || "Не вказано"],
           ["Дати", `${payload.start_date} — ${payload.end_date}`],
           ["Бюджет", `${payload.budget} ${payload.currency}`],
+          ["Бюджет на одного", `≈ ${formatAmount(payload.budget / payload.traveler_count)} ${payload.currency}`],
           ["Мандрівники", String(payload.traveler_count)],
+          ["Стиль витрат", {
+            budget: "Економний",
+            balanced: "Збалансований",
+            comfort: "Комфортний"
+          }[payload.travel_style]],
+          ["Побажання до житла", {
+            hotel: "Готель",
+            apartment: "Апартаменти",
+            hostel: "Хостел",
+            guesthouse: "Гостьовий дім"
+          }[payload.accommodation_type] || "Не принципово"],
           ["Інтереси", payload.interests.join(", ") || "Не вказані"],
           ["Обмеження", payload.constraints.join(", ") || "Не вказані"],
-          ["Погода", payload.weather_required ? "Важлива (актуальний прогноз не підключено)" : "Не обов’язково"]
+          ["Погода", payload.weather_required ? "Важлива (прогноз — лише на найближчі 16 днів)" : "Не обов’язково"]
         ];
         const review = document.querySelector("#review");
         review.replaceChildren();
@@ -1520,7 +1688,9 @@ INDEX_HTML = """<!doctype html>
           const descriptions = field.getAttribute("aria-describedby");
           field.setAttribute("aria-describedby", [descriptions, message.id].filter(Boolean).join(" "));
           field.insertAdjacentElement("afterend", message);
-          if (name === "interests" || name === "constraints") targetStep = 2;
+          if (["interests", "constraints", "travel_style", "accommodation_type"].includes(name)) {
+            targetStep = 2;
+          }
         }
         showStep(targetStep);
         const firstInvalid = panels[targetStep - 1].querySelector('[aria-invalid="true"]');
@@ -1547,6 +1717,15 @@ INDEX_HTML = """<!doctype html>
           name.textContent = place.name;
           item.append(name);
           if (place.address) item.append(document.createTextNode(place.address));
+          if (Number.isFinite(place.latitude) && Number.isFinite(place.longitude)) {
+            const mapLink = document.createElement("a");
+            mapLink.className = "live-map-link";
+            mapLink.href = `https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=17/${place.latitude}/${place.longitude}`;
+            mapLink.target = "_blank";
+            mapLink.rel = "noopener noreferrer";
+            mapLink.textContent = "Відкрити на мапі ↗";
+            item.append(document.createElement("br"), mapLink);
+          }
           list.append(item);
         }
         return list;
@@ -1561,7 +1740,8 @@ INDEX_HTML = """<!doctype html>
         badges.className = "badges";
         const sourceNames = {
           main: "Результат OpenAI-сумісної AI-моделі",
-          fallback: "Резервний результат",
+          ollama: "Локальна модель Ollama",
+          fallback: "Шаблонний резервний план (не з Ollama)",
           cache: "Із кешу",
           mock: "Демонстраційний режим (mock)",
           recorded: "Збережений приклад (recorded)"
@@ -1574,6 +1754,17 @@ INDEX_HTML = """<!doctype html>
         budget.className = "badge";
         budget.textContent = `Бюджет: ${plan.budget} ${plan.currency}`;
         badges.append(budget);
+        if (plan.origin) {
+          const origin = document.createElement("span");
+          origin.className = "badge";
+          origin.textContent = `Виїзд із: ${plan.origin}`;
+          badges.append(origin);
+        }
+        const perTravelerBudget = document.createElement("span");
+        perTravelerBudget.className = "badge";
+        perTravelerBudget.textContent =
+          `Ліміт на людину: ≈ ${formatAmount(Number(plan.budget) / plan.traveler_count)} ${plan.currency}`;
+        badges.append(perTravelerBudget);
         target.append(badges);
 
         if (plan.missing_data && plan.missing_data.length) {
@@ -1628,16 +1819,16 @@ INDEX_HTML = """<!doctype html>
 
           const stayCard = document.createElement("article");
           stayCard.className = "live-card";
-          stayCard.append(createLiveCardTitle("⌂ Де переночувати"));
+          stayCard.append(createLiveCardTitle("⌂ Житло поблизу"));
           stayCard.append(createLivePlaceList(live.accommodations));
 
           liveInfo.append(weatherCard, attractionsCard, stayCard);
-          if (live.sources && live.sources.length) {
-            const source = document.createElement("p");
-            source.className = "live-source";
-            source.textContent = `Джерела: ${live.sources.join(", ")}. Дані довідкові; ціни, час роботи й наявність не підтверджено.`;
-            liveInfo.append(source);
-          }
+          const source = document.createElement("p");
+          source.className = "live-source";
+          source.textContent = live.sources && live.sources.length
+            ? `Джерела: ${live.sources.join(", ")}. Дані довідкові; ціни, час роботи й наявність не підтверджено.`
+            : "Не вдалося отримати актуальні довідкові дані. Назви місць і погоду перевірте перед поїздкою.";
+          liveInfo.append(source);
           target.append(liveInfo);
         }
 
@@ -1667,6 +1858,89 @@ INDEX_HTML = """<!doctype html>
         newPlan.dataset.nav = "";
         newPlan.textContent = "Створити інший план";
         target.append(newPlan);
+      }
+
+      async function loadGoogleMapsInfo(jobId, target) {
+        target.hidden = false;
+        const heading = document.createElement("h3");
+        heading.textContent = "Місця та піший маршрут";
+        const status = document.createElement("p");
+        status.className = "hint";
+        status.textContent = "Завантажуємо дані Google Maps…";
+        target.replaceChildren(heading, status);
+
+        try {
+          const response = await apiFetch(
+            `/api/v1/jobs/${encodeURIComponent(jobId)}/google-maps`
+          );
+          const info = await response.json();
+          if (response.status === 401) {
+            requireLogin("Сеанс завершився. Увійдіть знову.");
+            return;
+          }
+          if (!response.ok) {
+            throw new Error(info.error?.code || "maps_provider_unavailable");
+          }
+          const hasPlaces = Array.isArray(info.places) && info.places.length > 0;
+          status.remove();
+          if (!hasPlaces) {
+            const empty = document.createElement("p");
+            empty.className = "hint";
+            empty.textContent = "Google Maps не знайшов популярних місць для цього напрямку.";
+            target.append(empty);
+          } else {
+            const places = document.createElement("ol");
+            places.className = "google-place-list";
+            for (const place of info.places) {
+              const item = document.createElement("li");
+              const link = document.createElement("a");
+              link.href = place.maps_uri;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.textContent = place.name;
+              item.append(link);
+              if (place.address) item.append(document.createTextNode(` — ${place.address}`));
+              places.append(item);
+            }
+            target.append(places);
+          }
+          if (info.walking_route) {
+            const route = document.createElement("p");
+            const distance = (info.walking_route.distance_meters / 1000)
+              .toLocaleString("uk-UA", {maximumFractionDigits: 1});
+            const minutes = Math.max(1, Math.round(info.walking_route.duration_seconds / 60));
+            route.textContent =
+              `Пішки: ${distance} км · приблизно ${minutes} хв · ${info.walking_route.stops.join(" → ")}`;
+            target.append(route);
+            const routeLink = document.createElement("a");
+            routeLink.className = "google-route-link";
+            routeLink.href = info.walking_route.maps_uri;
+            routeLink.target = "_blank";
+            routeLink.rel = "noopener noreferrer";
+            routeLink.textContent = "Відкрити маршрут у Google Maps ↗";
+            target.append(routeLink);
+          } else if (hasPlaces) {
+            const noRoute = document.createElement("p");
+            noRoute.className = "hint";
+            noRoute.textContent = "Для побудови маршруту потрібно щонайменше два місця з координатами.";
+            target.append(noRoute);
+          }
+          const attribution = document.createElement("span");
+          attribution.className = "google-maps-attribution";
+          attribution.setAttribute("translate", "no");
+          attribution.textContent = info.attribution;
+          target.append(attribution);
+          const disclaimer = document.createElement("p");
+          disclaimer.className = "hint";
+          disclaimer.textContent =
+            "Дані Google Maps отримуються окремо й не зберігаються у вашому плані. Перевірте актуальність перед виходом.";
+          target.append(disclaimer);
+        } catch (error) {
+          status.classList.add("error");
+          status.textContent = error instanceof Error && error.message === "maps_not_configured"
+            ? "Google Maps ще не підключено. Увімкніть Places API (New) і Routes API та додайте GOOGLE_MAPS_API_KEY у локальний .env. Дані OpenStreetMap залишаються доступними вище."
+            : "Google Maps тимчасово недоступний. Перевірте налаштування ключа, APIs та квоти; дані OpenStreetMap залишаються доступними вище.";
+        }
       }
 
       function setStatus(message, isError = false) {
@@ -1862,10 +2136,18 @@ INDEX_HTML = """<!doctype html>
           if (!response.ok) throw new Error("Не вдалося перевірити доступність сервісу.");
           const health = await response.json();
           serviceState.dataset.state = "ok";
-          const providerNames = {mock: "демонстраційний генератор", openai_compat: "OpenAI-сумісний AI-провайдер"};
+          const providerNames = {
+            mock: "демонстраційний генератор",
+            ollama: "локальна модель Ollama",
+            openai_compat: "OpenAI-сумісний AI-провайдер"
+          };
           if (health.checks.ai_mode === "demo") {
             serviceState.textContent = "Сервер доступний. План створює демонстраційний генератор, не зовнішня AI-модель.";
-            aiModeNote.textContent = "Для реальної генерації потрібні AI-провайдер, API-ключ і ціни токенів у локальному файлі .env.";
+            aiModeNote.textContent = "Для AI-планів можна вибрати локальну Ollama без оплати за токени або налаштувати хмарний провайдер з API-ключем.";
+          } else if (health.checks.ai_mode === "local") {
+            const model = health.checks.model ? ` (${health.checks.model})` : "";
+            serviceState.textContent = `Сервер доступний. Планує локальна модель Ollama${model}.`;
+            aiModeNote.textContent = "Запити обробляються локально через Ollama без тарифу за токени; перевірте, що Ollama запущена на цьому ж комп’ютері.";
           } else {
             const model = health.checks.model ? ` (${health.checks.model})` : "";
             serviceState.textContent = `Сервер доступний. Вибрано ${providerNames[health.checks.provider] || "AI-провайдер"}${model}.`;

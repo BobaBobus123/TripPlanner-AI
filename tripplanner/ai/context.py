@@ -31,6 +31,7 @@ class ContextBuilder:
     ) -> BuiltContext:
         core = {
             "destination": request.destination,
+            "origin": request.origin,
             "dates": {
                 "start": request.start_date.isoformat(),
                 "end": request.end_date.isoformat(),
@@ -43,7 +44,12 @@ class ContextBuilder:
         }
         data = {
             "trip": {**core, "weather_required": request.weather_required},
-            "preferences": {"interests": [], "constraints": []},
+            "preferences": {
+                "interests": [],
+                "constraints": [],
+                "travel_style": request.travel_style,
+                "accommodation_type": request.accommodation_type,
+            },
         }
         if live_info:
             data["live_information"] = live_info
@@ -51,9 +57,11 @@ class ContextBuilder:
         if self._estimate_tokens(core_text) > self._token_budget:
             raise TripPlannerError(ErrorCode.INVALID_REQUEST)
 
-        included_preferences: dict[str, list[str]] = {
+        included_preferences: dict[str, Any] = {
             "interests": [],
             "constraints": [],
+            "travel_style": request.travel_style,
+            "accommodation_type": request.accommodation_type,
         }
         truncated = False
         preference_layers = (
@@ -63,7 +71,10 @@ class ContextBuilder:
         for layer, values in preference_layers:
             for value in values:
                 candidate_preferences = {
-                    key: list(items) for key, items in included_preferences.items()
+                    "interests": list(included_preferences["interests"]),
+                    "constraints": list(included_preferences["constraints"]),
+                    "travel_style": request.travel_style,
+                    "accommodation_type": request.accommodation_type,
                 }
                 candidate_preferences[layer].append(value)
                 candidate = {**data, "preferences": candidate_preferences}
@@ -74,7 +85,9 @@ class ContextBuilder:
 
         data["preferences"] = included_preferences
         preference_layers_included = tuple(
-            f"preferences.{key}" for key, values in included_preferences.items() if values
+            f"preferences.{key}"
+            for key in ("interests", "constraints")
+            if included_preferences[key]
         )
         serialized = self._serialize(data)
         included_layers = ("trip", *preference_layers_included)

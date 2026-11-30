@@ -148,11 +148,16 @@ async def run_postgres_worker(settings: Settings) -> None:
         await store.initialize_provider_mode(settings.provider)
         providers = {
             mode: create_provider(settings, mode)
-            for mode in ("mock", "openai_compat")
+            for mode in ("mock", "ollama", "openai_compat")
         }
         budget = DailyBudget(settings)
         orchestrators = {
-            mode: PlanOrchestrator(provider, settings, budget)
+            mode: PlanOrchestrator(
+                provider,
+                settings,
+                budget,
+                fallback_provider=providers["mock"] if mode == "ollama" else None,
+            )
             for mode, provider in providers.items()
         }
         await JobWorker(

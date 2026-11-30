@@ -10,7 +10,7 @@ class ProviderCompletion:
     input_tokens: int
     output_tokens: int
     model: str
-    source: Literal["main", "mock", "recorded"]
+    source: Literal["main", "mock", "ollama", "recorded"]
     latency_ms: float
 
 

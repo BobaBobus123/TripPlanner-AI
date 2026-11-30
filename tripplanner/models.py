@@ -19,7 +19,7 @@ class StrictModel(BaseModel):
 
 class RegisterRequest(StrictModel):
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=6, max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -61,6 +61,7 @@ class VerifyEmailRequest(StrictModel):
 
 class PlanRequest(StrictModel):
     destination: str = Field(min_length=1, max_length=100)
+    origin: str | None = Field(default=None, max_length=100)
     start_date: date
     end_date: date
     currency: str = Field(pattern=r"^[A-Za-z]{3}$")
@@ -68,6 +69,10 @@ class PlanRequest(StrictModel):
     traveler_count: int = Field(ge=1, le=20)
     interests: list[str] = Field(default_factory=list, max_length=10)
     constraints: list[str] = Field(default_factory=list, max_length=10)
+    travel_style: Literal["budget", "balanced", "comfort"] = "balanced"
+    accommodation_type: (
+        Literal["hotel", "apartment", "hostel", "guesthouse"] | None
+    ) = None
     weather_required: bool = False
 
     @field_validator("destination")
@@ -77,6 +82,12 @@ class PlanRequest(StrictModel):
         if not normalized:
             raise ValueError("Destination must not be blank")
         return normalized
+
+    @field_validator("origin")
+    @classmethod
+    def normalize_origin(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value else ""
+        return normalized or None
 
     @field_validator("currency")
     @classmethod
@@ -103,7 +114,7 @@ class PlanRequest(StrictModel):
 
 
 class ProviderModeRequest(StrictModel):
-    mode: Literal["mock", "openai_compat"]
+    mode: Literal["mock", "openai_compat", "ollama"]
 
 
 class ItineraryDay(StrictModel):
@@ -137,6 +148,32 @@ class LiveTravelInfo(StrictModel):
     sources: list[str] = Field(default_factory=list)
 
 
+class GooglePlace(StrictModel):
+    place_id: str
+    name: str
+    address: str | None = None
+    latitude: float
+    longitude: float
+    maps_uri: str
+
+
+class GoogleWalkingRoute(StrictModel):
+    distance_meters: int = Field(ge=0)
+    duration_seconds: int = Field(ge=0)
+    stops: list[str] = Field(min_length=2, max_length=5)
+    maps_uri: str
+
+
+class GoogleMapsInfo(StrictModel):
+    places: list[GooglePlace] = Field(max_length=5)
+    walking_route: GoogleWalkingRoute | None = None
+    attribution: Literal["Google Maps"] = "Google Maps"
+
+
+class DestinationSearchResponse(StrictModel):
+    suggestions: list[str] = Field(max_length=8)
+
+
 class PlanDraft(StrictModel):
     days: list[ItineraryDay]
     missing_data: list[str] = Field(default_factory=list)
@@ -146,6 +183,7 @@ class PlanDraft(StrictModel):
 class PlanResponse(StrictModel):
     id: str
     destination: str
+    origin: str | None = None
     start_date: date
     end_date: date
     currency: str
@@ -154,7 +192,7 @@ class PlanResponse(StrictModel):
     days: list[ItineraryDay]
     missing_data: list[str]
     live_info: LiveTravelInfo | None = None
-    source: Literal["main", "fallback", "cache", "mock", "recorded"]
+    source: Literal["main", "fallback", "cache", "mock", "ollama", "recorded"]
     created_at: datetime
 
 
@@ -163,7 +201,7 @@ class JobStatusResponse(StrictModel):
     destination: str
     start_date: date
     end_date: date
-    provider_mode: Literal["mock", "openai_compat"] = "mock"
+    provider_mode: Literal["mock", "openai_compat", "ollama"] = "mock"
     status: Literal[
         "queued",
         "preparing",
