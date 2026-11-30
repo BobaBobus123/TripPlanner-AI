@@ -6,13 +6,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import ValidationError
 
 from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.orchestrator import PlanOrchestrator
+from tripplanner.ai.prompt import PROMPT_VERSION
 from tripplanner.config import Settings
 from tripplanner.models import PlanRequest, PlanResponse
 from tripplanner.providers.mock import MockProvider
+from tripplanner.services.live_travel import LiveTravelService
 from tripplanner.storage.memory import InMemoryPlanRepository
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +42,17 @@ def _validate_properties(case: dict[str, Any], plan: PlanResponse) -> dict[str, 
             actual = all(request.start_date <= day <= request.end_date for day in dates)
         elif property_name == "day_count":
             actual = len(plan.days)
+        elif property_name == "activity_count_by_trip_length":
+            expected_per_day = 2 if len(plan.days) > 7 else 3
+            actual = all(
+                len(day.activities) == expected_per_day for day in plan.days
+            )
+        elif property_name == "distinct_day_programs":
+            programs = [
+                tuple(activity.casefold().strip() for activity in day.activities)
+                for day in plan.days
+            ]
+            actual = len(programs) == len(set(programs))
         elif property_name == "traveler_count_preserved":
             actual = plan.traveler_count == request.traveler_count
         elif property_name == "budget_respected_or_explained":
@@ -75,7 +89,15 @@ async def run_eval(cases_path: Path, output_dir: Path, k: int) -> Path:
 
     settings = Settings(app_env="test", provider="mock")
     provider = MockProvider(settings)
-    orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
+    offline_live_travel = LiveTravelService(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={}))
+    )
+    orchestrator = PlanOrchestrator(
+        provider,
+        settings,
+        DailyBudget(settings),
+        live_travel_service=offline_live_travel,
+    )
     repository = InMemoryPlanRepository()
     case_results: list[dict[str, Any]] = []
     started_all = time.perf_counter()
@@ -164,7 +186,7 @@ async def run_eval(cases_path: Path, output_dir: Path, k: int) -> Path:
     report = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "provider": "mock",
-        "prompt_version": "plan-v1",
+        "prompt_version": PROMPT_VERSION,
         "k": k,
         "cases_total": len(case_results),
         "cases_pass_k": passed_cases,

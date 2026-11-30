@@ -1,4 +1,6 @@
-from datetime import datetime, timedelta, timezone
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from threading import RLock
 from typing import Any, Protocol
 from uuid import uuid4
@@ -6,6 +8,13 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from tripplanner.errors import ErrorCode, TripPlannerError
+from tripplanner.storage.circuit import (
+    acquire_circuit_probe,
+    circuit_snapshot,
+    record_circuit_failure,
+    record_circuit_success,
+    release_circuit_probe,
+)
 from tripplanner.storage.postgres import PostgresDatabase
 
 TERMINAL_JOB_STATUSES = {"completed", "failed", "cancelled", "interrupted"}
@@ -24,17 +33,65 @@ class TripPlannerStore(Protocol):
 
     async def get_user_by_id(self, user_id: str) -> dict[str, Any] | None: ...
 
+    async def delete_user(self, user_id: str) -> bool: ...
+
     async def create_email_verification(
         self, user_id: str, token_hash: str, expires_at: datetime
     ) -> None: ...
 
     async def verify_email_token(self, token_hash: str) -> dict[str, Any] | None: ...
 
+    async def create_password_reset_token(
+        self, user_id: str, token_hash: str, expires_at: datetime
+    ) -> None: ...
+
+    async def consume_password_reset_token(
+        self, token_hash: str, password_hash: str
+    ) -> bool: ...
+
     async def record_login_attempt(
         self, attempt_key: str, window_seconds: int, maximum: int
     ) -> bool: ...
 
     async def clear_login_attempts(self, attempt_key: str) -> None: ...
+
+    async def reserve_ai_budget(
+        self, usage_date: date, amount: Decimal, maximum: Decimal
+    ) -> bool: ...
+
+    async def acquire_provider_circuit(
+        self,
+        provider_mode: str,
+        *,
+        recovery_seconds: float,
+        lease_seconds: float,
+    ) -> dict[str, Any]: ...
+
+    async def record_provider_circuit_success(self, provider_mode: str) -> None: ...
+
+    async def record_provider_circuit_failure(
+        self, provider_mode: str, *, failure_threshold: int
+    ) -> None: ...
+
+    async def release_provider_circuit_probe(self, provider_mode: str) -> None: ...
+
+    async def get_provider_circuit_snapshot(
+        self, provider_mode: str, *, recovery_seconds: float
+    ) -> dict[str, Any]: ...
+
+    async def get_plan_cache(
+        self, owner_id: str, cache_key: str
+    ) -> dict[str, Any] | None: ...
+
+    async def set_plan_cache(
+        self,
+        owner_id: str,
+        cache_key: str,
+        draft: dict[str, Any],
+        expires_at: datetime,
+    ) -> None: ...
+
+    async def delete_plan_cache(self, owner_id: str, cache_key: str) -> None: ...
 
     async def create_session(
         self, token_hash: str, user_id: str, csrf_token: str, expires_at: datetime
@@ -47,6 +104,8 @@ class TripPlannerStore(Protocol):
     async def enqueue_job(
         self, user_id: str, payload: dict[str, Any], fingerprint: str, key: str
     ) -> tuple[dict[str, Any], bool]: ...
+
+    async def has_job_for_idempotency_key(self, user_id: str, key: str) -> bool: ...
 
     async def get_job(self, job_id: str, user_id: str) -> dict[str, Any] | None: ...
 
@@ -62,6 +121,18 @@ class TripPlannerStore(Protocol):
 
     async def save_plan(self, job_id: str, user_id: str, plan: dict[str, Any]) -> None: ...
 
+    async def update_plan(
+        self,
+        job_id: str,
+        user_id: str,
+        expected_version: int,
+        plan: dict[str, Any],
+    ) -> dict[str, Any]: ...
+
+    async def list_plan_revisions(
+        self, job_id: str, user_id: str
+    ) -> list[dict[str, Any]]: ...
+
     async def request_cancel(self, job_id: str, user_id: str) -> dict[str, Any] | None: ...
 
     async def get_job_status(self, job_id: str) -> str | None: ...
@@ -75,12 +146,18 @@ class MemoryTripPlannerStore:
         self._settings: dict[str, str] = {}
         self._users: dict[str, dict[str, Any]] = {}
         self._email_verification_tokens: dict[str, dict[str, Any]] = {}
+        self._password_reset_tokens: dict[str, dict[str, Any]] = {}
         self._sessions: dict[str, dict[str, Any]] = {}
         self._login_attempts: dict[str, tuple[datetime, int]] = {}
         self._jobs: dict[str, dict[str, Any]] = {}
         self._idempotency: dict[tuple[str, str], str] = {}
         self._events: dict[str, list[dict[str, Any]]] = {}
         self._plans: dict[str, dict[str, Any]] = {}
+        self._ai_daily_budgets: dict[date, Decimal] = {}
+        self._provider_circuits: dict[str, dict[str, Any]] = {}
+        self._plan_cache: dict[
+            tuple[str, str], tuple[dict[str, Any], datetime]
+        ] = {}
         self._next_event_id = 1
 
     async def initialize_provider_mode(self, default: str) -> None:
@@ -120,6 +197,46 @@ class MemoryTripPlannerStore:
             user = self._users.get(user_id)
             return dict(user) if user else None
 
+    async def delete_user(self, user_id: str) -> bool:
+        with self._lock:
+            if self._users.pop(user_id, None) is None:
+                return False
+            job_ids = {
+                job_id
+                for job_id, job in self._jobs.items()
+                if job["user_id"] == user_id
+            }
+            for job_id in job_ids:
+                self._jobs.pop(job_id, None)
+                self._events.pop(job_id, None)
+                self._plans.pop(job_id, None)
+            self._idempotency = {
+                key: value
+                for key, value in self._idempotency.items()
+                if key[0] != user_id
+            }
+            self._sessions = {
+                key: value
+                for key, value in self._sessions.items()
+                if value["user_id"] != user_id
+            }
+            self._email_verification_tokens = {
+                key: value
+                for key, value in self._email_verification_tokens.items()
+                if value["user_id"] != user_id
+            }
+            self._password_reset_tokens = {
+                key: value
+                for key, value in self._password_reset_tokens.items()
+                if value["user_id"] != user_id
+            }
+            self._plan_cache = {
+                key: value
+                for key, value in self._plan_cache.items()
+                if key[0] != user_id
+            }
+            return True
+
     async def create_email_verification(
         self, user_id: str, token_hash: str, expires_at: datetime
     ) -> None:
@@ -156,6 +273,47 @@ class MemoryTripPlannerStore:
                 "email_verified": True,
             }
 
+    async def create_password_reset_token(
+        self, user_id: str, token_hash: str, expires_at: datetime
+    ) -> None:
+        with self._lock:
+            if user_id not in self._users:
+                return
+            now = datetime.now(timezone.utc)
+            self._password_reset_tokens = {
+                key: value
+                for key, value in self._password_reset_tokens.items()
+                if value["user_id"] != user_id and value["expires_at"] > now
+            }
+            self._password_reset_tokens[token_hash] = {
+                "user_id": user_id,
+                "expires_at": expires_at,
+            }
+
+    async def consume_password_reset_token(
+        self, token_hash: str, new_password_hash: str
+    ) -> bool:
+        with self._lock:
+            token = self._password_reset_tokens.pop(token_hash, None)
+            if token is None or token["expires_at"] <= datetime.now(timezone.utc):
+                return False
+            user_id = token["user_id"]
+            user = self._users.get(user_id)
+            if user is None:
+                return False
+            user["password_hash"] = new_password_hash
+            self._sessions = {
+                key: value
+                for key, value in self._sessions.items()
+                if value["user_id"] != user_id
+            }
+            self._password_reset_tokens = {
+                key: value
+                for key, value in self._password_reset_tokens.items()
+                if value["user_id"] != user_id
+            }
+            return True
+
     async def record_login_attempt(
         self, attempt_key: str, window_seconds: int, maximum: int
     ) -> bool:
@@ -177,6 +335,137 @@ class MemoryTripPlannerStore:
     async def clear_login_attempts(self, attempt_key: str) -> None:
         with self._lock:
             self._login_attempts.pop(attempt_key, None)
+
+    async def reserve_ai_budget(
+        self, usage_date: date, amount: Decimal, maximum: Decimal
+    ) -> bool:
+        with self._lock:
+            reserved = self._ai_daily_budgets.get(usage_date, Decimal("0"))
+            if reserved + amount > maximum:
+                return False
+            self._ai_daily_budgets[usage_date] = reserved + amount
+            return True
+
+    async def acquire_provider_circuit(
+        self,
+        provider_mode: str,
+        *,
+        recovery_seconds: float,
+        lease_seconds: float,
+    ) -> dict[str, Any]:
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            record = self._provider_circuits.setdefault(
+                provider_mode,
+                {
+                    "state": "closed",
+                    "failure_count": 0,
+                    "opened_at": None,
+                    "probe_lease_until": None,
+                },
+            )
+            allowed = acquire_circuit_probe(
+                record,
+                now=now,
+                recovery_seconds=recovery_seconds,
+                lease_seconds=lease_seconds,
+            )
+            return {
+                "allowed": allowed,
+                **circuit_snapshot(
+                    record, now=now, recovery_seconds=recovery_seconds
+                ),
+            }
+
+    async def record_provider_circuit_success(self, provider_mode: str) -> None:
+        with self._lock:
+            record = self._provider_circuits.setdefault(
+                provider_mode,
+                {
+                    "state": "closed",
+                    "failure_count": 0,
+                    "opened_at": None,
+                    "probe_lease_until": None,
+                },
+            )
+            record_circuit_success(record)
+
+    async def record_provider_circuit_failure(
+        self, provider_mode: str, *, failure_threshold: int
+    ) -> None:
+        with self._lock:
+            record = self._provider_circuits.setdefault(
+                provider_mode,
+                {
+                    "state": "closed",
+                    "failure_count": 0,
+                    "opened_at": None,
+                    "probe_lease_until": None,
+                },
+            )
+            record_circuit_failure(
+                record,
+                now=datetime.now(timezone.utc),
+                failure_threshold=failure_threshold,
+            )
+
+    async def release_provider_circuit_probe(self, provider_mode: str) -> None:
+        with self._lock:
+            record = self._provider_circuits.get(provider_mode)
+            if record is not None:
+                release_circuit_probe(record)
+
+    async def get_provider_circuit_snapshot(
+        self, provider_mode: str, *, recovery_seconds: float
+    ) -> dict[str, Any]:
+        with self._lock:
+            record = self._provider_circuits.get(
+                provider_mode,
+                {
+                    "state": "closed",
+                    "failure_count": 0,
+                    "opened_at": None,
+                    "probe_lease_until": None,
+                },
+            )
+            return circuit_snapshot(
+                record,
+                now=datetime.now(timezone.utc),
+                recovery_seconds=recovery_seconds,
+            )
+
+    async def get_plan_cache(
+        self, owner_id: str, cache_key: str
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            identity = (owner_id, cache_key)
+            cached = self._plan_cache.get(identity)
+            if cached is None:
+                return None
+            draft, expires_at = cached
+            if expires_at <= datetime.now(timezone.utc):
+                del self._plan_cache[identity]
+                return None
+            return deepcopy(draft)
+
+    async def set_plan_cache(
+        self,
+        owner_id: str,
+        cache_key: str,
+        draft: dict[str, Any],
+        expires_at: datetime,
+    ) -> None:
+        with self._lock:
+            if owner_id not in self._users:
+                raise TripPlannerError(ErrorCode.NOT_FOUND)
+            self._plan_cache[(owner_id, cache_key)] = (
+                deepcopy(draft),
+                expires_at.astimezone(timezone.utc),
+            )
+
+    async def delete_plan_cache(self, owner_id: str, cache_key: str) -> None:
+        with self._lock:
+            self._plan_cache.pop((owner_id, cache_key), None)
 
     async def create_session(
         self, token_hash: str, user_id: str, csrf_token: str, expires_at: datetime
@@ -233,6 +522,10 @@ class MemoryTripPlannerStore:
             self._events[job["id"]] = []
             self._append_event(job["id"], "queued", job["stage_message"])
             return self._job_with_plan(job["id"]), True
+
+    async def has_job_for_idempotency_key(self, user_id: str, key: str) -> bool:
+        with self._lock:
+            return (user_id, key) in self._idempotency
 
     async def get_job(self, job_id: str, user_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -302,8 +595,56 @@ class MemoryTripPlannerStore:
             if job["status"] == "cancel_requested":
                 self._update_job(job, "cancelled", "Завдання скасовано.")
                 return
-            self._plans[job_id] = {"user_id": user_id, "plan_json": plan}
+            created_at = datetime.now(timezone.utc)
+            self._plans[job_id] = {
+                "user_id": user_id,
+                "plan_json": plan,
+                "version": 1,
+                "revisions": [
+                    {
+                        "version": 1,
+                        "created_at": created_at,
+                        "plan_json": dict(plan),
+                    }
+                ],
+            }
             self._update_job(job, "completed", "План готовий.")
+
+    async def update_plan(
+        self,
+        job_id: str,
+        user_id: str,
+        expected_version: int,
+        plan: dict[str, Any],
+    ) -> dict[str, Any]:
+        with self._lock:
+            current = self._plans.get(job_id)
+            if current is None or current["user_id"] != user_id:
+                raise TripPlannerError(ErrorCode.NOT_FOUND)
+            if current["version"] != expected_version:
+                raise TripPlannerError(ErrorCode.PLAN_VERSION_CONFLICT)
+            version = expected_version + 1
+            updated_plan = {**plan, "version": version}
+            created_at = datetime.now(timezone.utc)
+            current["version"] = version
+            current["plan_json"] = updated_plan
+            current["revisions"].append(
+                {
+                    "version": version,
+                    "created_at": created_at,
+                    "plan_json": dict(updated_plan),
+                }
+            )
+            return dict(updated_plan)
+
+    async def list_plan_revisions(
+        self, job_id: str, user_id: str
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            current = self._plans.get(job_id)
+            if current is None or current["user_id"] != user_id:
+                raise TripPlannerError(ErrorCode.NOT_FOUND)
+            return [dict(revision) for revision in current["revisions"]]
 
     async def request_cancel(self, job_id: str, user_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -436,6 +777,16 @@ class PostgresTripPlannerStore:
             ).fetchone()
         return {**row, "id": str(row["id"])} if row else None
 
+    async def delete_user(self, user_id: str) -> bool:
+        async with self._database.pool.connection() as connection:
+            row = await (
+                await connection.execute(
+                    "DELETE FROM users WHERE id = %s::uuid RETURNING id",
+                    (user_id,),
+                )
+            ).fetchone()
+        return row is not None
+
     async def create_email_verification(
         self, user_id: str, token_hash: str, expires_at: datetime
     ) -> None:
@@ -486,6 +837,66 @@ class PostgresTripPlannerStore:
                 )
         return {**user, "id": str(user["id"])} if user else None
 
+    async def create_password_reset_token(
+        self, user_id: str, token_hash: str, expires_at: datetime
+    ) -> None:
+        async with self._database.pool.connection() as connection:
+            await connection.execute(
+                "DELETE FROM password_reset_tokens WHERE expires_at <= now()"
+            )
+            await connection.execute(
+                """
+                INSERT INTO password_reset_tokens (token_hash, user_id, expires_at)
+                VALUES (%s, %s::uuid, %s)
+                ON CONFLICT (user_id) DO UPDATE
+                SET token_hash = EXCLUDED.token_hash,
+                    expires_at = EXCLUDED.expires_at,
+                    created_at = now()
+                """,
+                (token_hash, user_id, expires_at),
+            )
+
+    async def consume_password_reset_token(
+        self, token_hash: str, new_password_hash: str
+    ) -> bool:
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    "DELETE FROM password_reset_tokens WHERE expires_at <= now()"
+                )
+                row = await (
+                    await connection.execute(
+                        """
+                        DELETE FROM password_reset_tokens
+                        WHERE token_hash = %s AND expires_at > now()
+                        RETURNING user_id
+                        """,
+                        (token_hash,),
+                    )
+                ).fetchone()
+                if row is None:
+                    return False
+                updated = await (
+                    await connection.execute(
+                        """
+                        UPDATE users SET password_hash = %s
+                        WHERE id = %s::uuid RETURNING id
+                        """,
+                        (new_password_hash, row["user_id"]),
+                    )
+                ).fetchone()
+                if updated is None:
+                    return False
+                await connection.execute(
+                    "DELETE FROM password_reset_tokens WHERE user_id = %s::uuid",
+                    (row["user_id"],),
+                )
+                await connection.execute(
+                    "DELETE FROM sessions WHERE user_id = %s::uuid",
+                    (row["user_id"],),
+                )
+        return True
+
     async def record_login_attempt(
         self, attempt_key: str, window_seconds: int, maximum: int
     ) -> bool:
@@ -513,6 +924,289 @@ class PostgresTripPlannerStore:
                 )
             ).fetchone()
         return row["attempts"] <= maximum
+
+    async def reserve_ai_budget(
+        self, usage_date: date, amount: Decimal, maximum: Decimal
+    ) -> bool:
+        async with self._database.pool.connection() as connection:
+            await connection.execute(
+                """
+                INSERT INTO ai_daily_budgets (usage_date, reserved_amount)
+                VALUES (%s, 0)
+                ON CONFLICT (usage_date) DO NOTHING
+                """,
+                (usage_date,),
+            )
+            row = await (
+                await connection.execute(
+                    """
+                    UPDATE ai_daily_budgets
+                    SET reserved_amount = reserved_amount + %s
+                    WHERE usage_date = %s
+                      AND reserved_amount + %s <= %s
+                    RETURNING reserved_amount
+                    """,
+                    (amount, usage_date, amount, maximum),
+                )
+            ).fetchone()
+        return row is not None
+
+    @staticmethod
+    def _provider_circuit_record(row: dict[str, Any] | None) -> dict[str, Any]:
+        if row is None:
+            return {
+                "state": "closed",
+                "failure_count": 0,
+                "opened_at": None,
+                "probe_lease_until": None,
+            }
+        return {
+            "state": row["state"],
+            "failure_count": row["failure_count"],
+            "opened_at": row["opened_at"],
+            "probe_lease_until": row["probe_lease_until"],
+        }
+
+    async def acquire_provider_circuit(
+        self,
+        provider_mode: str,
+        *,
+        recovery_seconds: float,
+        lease_seconds: float,
+    ) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    """
+                    INSERT INTO provider_circuit_breakers (
+                        provider_mode, state, failure_count
+                    )
+                    VALUES (%s, 'closed', 0)
+                    ON CONFLICT (provider_mode) DO NOTHING
+                    """,
+                    (provider_mode,),
+                )
+                row = await (
+                    await connection.execute(
+                        """
+                        SELECT state, failure_count, opened_at, probe_lease_until
+                        FROM provider_circuit_breakers
+                        WHERE provider_mode = %s
+                        FOR UPDATE
+                        """,
+                        (provider_mode,),
+                    )
+                ).fetchone()
+                record = self._provider_circuit_record(row)
+                allowed = acquire_circuit_probe(
+                    record,
+                    now=now,
+                    recovery_seconds=recovery_seconds,
+                    lease_seconds=lease_seconds,
+                )
+                await connection.execute(
+                    """
+                    UPDATE provider_circuit_breakers
+                    SET state = %s, failure_count = %s,
+                        opened_at = %s, probe_lease_until = %s
+                    WHERE provider_mode = %s
+                    """,
+                    (
+                        record["state"],
+                        record["failure_count"],
+                        record["opened_at"],
+                        record["probe_lease_until"],
+                        provider_mode,
+                    ),
+                )
+        return {
+            "allowed": allowed,
+            **circuit_snapshot(
+                record, now=now, recovery_seconds=recovery_seconds
+            ),
+        }
+
+    async def record_provider_circuit_success(self, provider_mode: str) -> None:
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    """
+                    INSERT INTO provider_circuit_breakers (
+                        provider_mode, state, failure_count
+                    )
+                    VALUES (%s, 'closed', 0)
+                    ON CONFLICT (provider_mode) DO NOTHING
+                    """,
+                    (provider_mode,),
+                )
+                row = await (
+                    await connection.execute(
+                        """
+                        SELECT state, failure_count, opened_at, probe_lease_until
+                        FROM provider_circuit_breakers
+                        WHERE provider_mode = %s FOR UPDATE
+                        """,
+                        (provider_mode,),
+                    )
+                ).fetchone()
+                record = self._provider_circuit_record(row)
+                record_circuit_success(record)
+                await connection.execute(
+                    """
+                    UPDATE provider_circuit_breakers
+                    SET state = %s, failure_count = %s,
+                        opened_at = %s, probe_lease_until = %s
+                    WHERE provider_mode = %s
+                    """,
+                    (
+                        record["state"],
+                        record["failure_count"],
+                        record["opened_at"],
+                        record["probe_lease_until"],
+                        provider_mode,
+                    ),
+                )
+
+    async def record_provider_circuit_failure(
+        self, provider_mode: str, *, failure_threshold: int
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    """
+                    INSERT INTO provider_circuit_breakers (
+                        provider_mode, state, failure_count
+                    )
+                    VALUES (%s, 'closed', 0)
+                    ON CONFLICT (provider_mode) DO NOTHING
+                    """,
+                    (provider_mode,),
+                )
+                row = await (
+                    await connection.execute(
+                        """
+                        SELECT state, failure_count, opened_at, probe_lease_until
+                        FROM provider_circuit_breakers
+                        WHERE provider_mode = %s FOR UPDATE
+                        """,
+                        (provider_mode,),
+                    )
+                ).fetchone()
+                record = self._provider_circuit_record(row)
+                record_circuit_failure(
+                    record,
+                    now=now,
+                    failure_threshold=failure_threshold,
+                )
+                await connection.execute(
+                    """
+                    UPDATE provider_circuit_breakers
+                    SET state = %s, failure_count = %s,
+                        opened_at = %s, probe_lease_until = %s
+                    WHERE provider_mode = %s
+                    """,
+                    (
+                        record["state"],
+                        record["failure_count"],
+                        record["opened_at"],
+                        record["probe_lease_until"],
+                        provider_mode,
+                    ),
+                )
+
+    async def release_provider_circuit_probe(self, provider_mode: str) -> None:
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (
+                    await connection.execute(
+                        """
+                        SELECT state, failure_count, opened_at, probe_lease_until
+                        FROM provider_circuit_breakers
+                        WHERE provider_mode = %s FOR UPDATE
+                        """,
+                        (provider_mode,),
+                    )
+                ).fetchone()
+                if row is None:
+                    return
+                record = self._provider_circuit_record(row)
+                release_circuit_probe(record)
+                await connection.execute(
+                    """
+                    UPDATE provider_circuit_breakers
+                    SET probe_lease_until = %s
+                    WHERE provider_mode = %s
+                    """,
+                    (record["probe_lease_until"], provider_mode),
+                )
+
+    async def get_provider_circuit_snapshot(
+        self, provider_mode: str, *, recovery_seconds: float
+    ) -> dict[str, Any]:
+        async with self._database.pool.connection() as connection:
+            row = await (
+                await connection.execute(
+                    """
+                    SELECT state, failure_count, opened_at, probe_lease_until
+                    FROM provider_circuit_breakers
+                    WHERE provider_mode = %s
+                    """,
+                    (provider_mode,),
+                )
+            ).fetchone()
+        return circuit_snapshot(
+            self._provider_circuit_record(row),
+            now=datetime.now(timezone.utc),
+            recovery_seconds=recovery_seconds,
+        )
+
+    async def get_plan_cache(
+        self, owner_id: str, cache_key: str
+    ) -> dict[str, Any] | None:
+        async with self._database.pool.connection() as connection:
+            await connection.execute(
+                "DELETE FROM plan_cache WHERE expires_at <= now()"
+            )
+            row = await (
+                await connection.execute(
+                    """
+                    SELECT draft_json FROM plan_cache
+                    WHERE owner_id = %s::uuid
+                      AND cache_key = %s
+                      AND expires_at > now()
+                    """,
+                    (owner_id, cache_key),
+                )
+            ).fetchone()
+        return dict(row["draft_json"]) if row else None
+
+    async def set_plan_cache(
+        self,
+        owner_id: str,
+        cache_key: str,
+        draft: dict[str, Any],
+        expires_at: datetime,
+    ) -> None:
+        async with self._database.pool.connection() as connection:
+            await connection.execute(
+                """
+                INSERT INTO plan_cache (owner_id, cache_key, draft_json, expires_at)
+                VALUES (%s::uuid, %s, %s, %s)
+                ON CONFLICT (owner_id, cache_key) DO UPDATE SET
+                    draft_json = EXCLUDED.draft_json,
+                    expires_at = EXCLUDED.expires_at
+                """,
+                (owner_id, cache_key, Jsonb(draft), expires_at),
+            )
+
+    async def delete_plan_cache(self, owner_id: str, cache_key: str) -> None:
+        async with self._database.pool.connection() as connection:
+            await connection.execute(
+                "DELETE FROM plan_cache WHERE owner_id = %s::uuid AND cache_key = %s",
+                (owner_id, cache_key),
+            )
 
     async def clear_login_attempts(self, attempt_key: str) -> None:
         async with self._database.pool.connection() as connection:
@@ -596,6 +1290,19 @@ class PostgresTripPlannerStore:
                     if row["request_fingerprint"] != fingerprint:
                         raise TripPlannerError(ErrorCode.IDEMPOTENCY_CONFLICT)
                 return await self._job_with_plan(connection, row), created
+
+    async def has_job_for_idempotency_key(self, user_id: str, key: str) -> bool:
+        async with self._database.pool.connection() as connection:
+            row = await (
+                await connection.execute(
+                    """
+                    SELECT 1 FROM jobs
+                    WHERE user_id = %s::uuid AND idempotency_key = %s
+                    """,
+                    (user_id, key),
+                )
+            ).fetchone()
+        return row is not None
 
     async def get_job(self, job_id: str, user_id: str) -> dict[str, Any] | None:
         async with self._database.pool.connection() as connection:
@@ -780,6 +1487,15 @@ class PostgresTripPlannerStore:
                     """,
                     (plan["id"], job_id, row["user_id"], Jsonb(plan)),
                 )
+                await connection.execute(
+                    """
+                    INSERT INTO plan_revisions (job_id, user_id, version, plan_json)
+                    SELECT job_id, user_id, version, plan_json FROM plans
+                    WHERE job_id = %s::uuid
+                    ON CONFLICT (job_id, version) DO NOTHING
+                    """,
+                    (job_id,),
+                )
                 message = "План готовий."
                 await connection.execute(
                     """
@@ -797,6 +1513,76 @@ class PostgresTripPlannerStore:
                     """,
                     (job_id, message, job_id),
                 )
+
+    async def update_plan(
+        self,
+        job_id: str,
+        user_id: str,
+        expected_version: int,
+        plan: dict[str, Any],
+    ) -> dict[str, Any]:
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (
+                    await connection.execute(
+                        """
+                        SELECT p.version FROM plans p
+                        JOIN jobs j ON j.id = p.job_id
+                        WHERE p.job_id = %s::uuid AND p.user_id = %s::uuid
+                          AND j.status = 'completed'
+                        FOR UPDATE OF p
+                        """,
+                        (job_id, user_id),
+                    )
+                ).fetchone()
+                if row is None:
+                    raise TripPlannerError(ErrorCode.NOT_FOUND)
+                if row["version"] != expected_version:
+                    raise TripPlannerError(ErrorCode.PLAN_VERSION_CONFLICT)
+                version = expected_version + 1
+                updated_plan = {**plan, "version": version}
+                await connection.execute(
+                    """
+                    UPDATE plans SET version = %s, plan_json = %s
+                    WHERE job_id = %s::uuid
+                    """,
+                    (version, Jsonb(updated_plan), job_id),
+                )
+                await connection.execute(
+                    """
+                    INSERT INTO plan_revisions (job_id, user_id, version, plan_json)
+                    VALUES (%s::uuid, %s::uuid, %s, %s)
+                    """,
+                    (job_id, user_id, version, Jsonb(updated_plan)),
+                )
+                return updated_plan
+
+    async def list_plan_revisions(
+        self, job_id: str, user_id: str
+    ) -> list[dict[str, Any]]:
+        async with self._database.pool.connection() as connection:
+            owner = await (
+                await connection.execute(
+                    """
+                    SELECT 1 FROM plans
+                    WHERE job_id = %s::uuid AND user_id = %s::uuid
+                    """,
+                    (job_id, user_id),
+                )
+            ).fetchone()
+            if owner is None:
+                raise TripPlannerError(ErrorCode.NOT_FOUND)
+            rows = await (
+                await connection.execute(
+                    """
+                    SELECT version, created_at, plan_json FROM plan_revisions
+                    WHERE job_id = %s::uuid AND user_id = %s::uuid
+                    ORDER BY version
+                    """,
+                    (job_id, user_id),
+                )
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     async def request_cancel(self, job_id: str, user_id: str) -> dict[str, Any] | None:
         async with self._database.pool.connection() as connection:

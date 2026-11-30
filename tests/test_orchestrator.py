@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from decimal import Decimal
 
 import pytest
 
@@ -9,9 +10,10 @@ from tripplanner.ai.context import ContextBuilder
 from tripplanner.ai.orchestrator import PlanOrchestrator
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
-from tripplanner.models import PlanDraft, PlanRequest
+from tripplanner.models import LiveTravelInfo, PlanDraft, PlanRequest, PlanResponse
 from tripplanner.providers.base import ProviderCompletion
 from tripplanner.providers.mock import MockProvider
+from tripplanner.storage.store import MemoryTripPlannerStore
 
 
 def plan_request(**updates: object) -> PlanRequest:
@@ -101,6 +103,9 @@ def test_prompt_requires_activities_as_plain_strings() -> None:
 
     assert "plain text strings" in provider.prompts[0]
     assert '\"activities\": [\"...\",\"...\"]' in provider.prompts[0]
+    assert "exactly 3 distinct activities per day" in provider.prompts[0]
+    assert "exact place appears in live_information" in provider.prompts[0]
+    assert "UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS" in provider.prompts[0]
 
 
 def test_domain_invalid_dates_get_one_retry_then_safe_error() -> None:
@@ -140,6 +145,103 @@ def test_domain_invalid_dates_get_one_retry_then_safe_error() -> None:
     assert "Outside trip dates" not in str(error.value)
 
 
+@pytest.mark.parametrize(
+    "missing_data",
+    [
+        [
+            "live_weather",
+            "live_weather",
+            "current_prices",
+            "opening_hours",
+            "budget_estimates",
+        ],
+        ["live_weather", "current_prices", "opening_hours", "private_note"],
+    ],
+)
+def test_domain_rejects_duplicate_or_unknown_missing_data(missing_data: list[str]) -> None:
+    payload = PlanDraft.model_validate_json(valid_draft()).model_copy(
+        update={"missing_data": missing_data}
+    )
+    settings = Settings()
+    orchestrator = PlanOrchestrator(
+        SequenceProvider([payload.model_dump_json(), payload.model_dump_json()]),
+        settings,
+        DailyBudget(settings),
+    )
+
+    with pytest.raises(TripPlannerError) as error:
+        asyncio.run(orchestrator.create(plan_request()))
+
+    assert error.value.code == ErrorCode.INVALID_OUTPUT
+
+
+def test_domain_rejects_estimated_costs_marked_as_unavailable() -> None:
+    payload = PlanDraft.model_validate_json(valid_draft()).model_copy(
+        update={
+            "days": [
+                day.model_copy(update={"estimated_cost": Decimal("10")})
+                for day in PlanDraft.model_validate_json(valid_draft()).days
+            ],
+            "missing_data": [
+                "live_weather",
+                "current_prices",
+                "opening_hours",
+                "budget_estimates",
+            ],
+        }
+    )
+    settings = Settings()
+    orchestrator = PlanOrchestrator(
+        SequenceProvider([payload.model_dump_json(), payload.model_dump_json()]),
+        settings,
+        DailyBudget(settings),
+    )
+
+    with pytest.raises(TripPlannerError) as error:
+        asyncio.run(orchestrator.create(plan_request()))
+
+    assert error.value.code == ErrorCode.INVALID_OUTPUT
+
+
+def test_plan_cache_is_owner_scoped_and_returns_fresh_plan_ids() -> None:
+    class EmptyLiveTravelService:
+        async def collect(self, request: PlanRequest) -> LiveTravelInfo:
+            del request
+            return LiveTravelInfo()
+
+    async def create_plans() -> tuple[
+        PlanResponse, PlanResponse, PlanResponse, SequenceProvider
+    ]:
+        settings = Settings(plan_cache_ttl_seconds=60)
+        provider = SequenceProvider([valid_draft(), valid_draft()])
+        store = MemoryTripPlannerStore()
+        owner_one = await store.register_user("owner-one@example.com", "hash")
+        owner_two = await store.register_user("owner-two@example.com", "hash")
+        assert owner_one is not None
+        assert owner_two is not None
+        orchestrator = PlanOrchestrator(
+            provider,
+            settings,
+            DailyBudget(settings),
+            live_travel_service=EmptyLiveTravelService(),
+            cache_store=store,
+            provider_fingerprint="mock:test-model",
+        )
+        request = plan_request()
+        first = await orchestrator.create(request, owner_id=owner_one["id"])
+        cached = await orchestrator.create(request, owner_id=owner_one["id"])
+        other_owner = await orchestrator.create(request, owner_id=owner_two["id"])
+        return first, cached, other_owner, provider
+
+    first, cached, other_owner, provider = asyncio.run(create_plans())
+
+    assert first.source == "mock"
+    assert cached.source == "cache"
+    assert cached.id != first.id
+    assert other_owner.source == "mock"
+    assert len(provider.prompts) == 2
+
+
 def test_underplanned_day_gets_one_retry() -> None:
     underplanned = PlanDraft(
         days=[
@@ -167,7 +269,7 @@ def test_underplanned_day_gets_one_retry() -> None:
 
     assert len(result.days[0].activities) == 2
     assert len(provider.prompts) == 2
-    assert "2 to 5 distinct" in provider.prompts[0]
+    assert "exactly 3 distinct activities per day" in provider.prompts[0]
     assert "domain_validation_failed" in provider.prompts[1]
     assert "different activities per day" in provider.prompts[1]
 

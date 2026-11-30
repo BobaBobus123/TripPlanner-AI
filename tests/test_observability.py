@@ -1,0 +1,64 @@
+import json
+import logging
+
+from tripplanner.observability import AllowlistedJsonlHandler
+
+
+def test_jsonl_handler_writes_only_allowlisted_event_fields(tmp_path) -> None:
+    path = tmp_path / "logs" / "app.jsonl"
+    handler = AllowlistedJsonlHandler(path, max_bytes=4096, backup_count=2)
+    record = logging.LogRecord(
+        name="tripplanner.ai",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="AI plan generated",
+        args=(),
+        exc_info=None,
+    )
+    record.prompt_version = "plan-v4"
+    record.provider = "ollama"
+    record.input_tokens = 120
+    record.output_tokens = 80
+    record.cost_usd_estimate = "0.0000"
+    record.latency_ms = 25.5
+    record.total_duration_ms = 30.0
+    record.validation_attempt = 1
+    record.context_hash = "a" * 64
+    record.model = "private-model-and-secret"
+    record.user_input = "private destination and preferences"
+    handler.emit(record)
+    handler.close()
+
+    content = path.read_text(encoding="utf-8")
+    entry = json.loads(content)
+    assert entry["event"] == "ai_plan_generated"
+    assert entry["provider"] == "ollama"
+    assert entry["context_hash"] == "a" * 64
+    assert "model" not in entry
+    assert "private" not in content
+
+
+def test_jsonl_handler_rotates_bounded_files(tmp_path) -> None:
+    handler = AllowlistedJsonlHandler(
+        tmp_path / "app.jsonl",
+        max_bytes=1024,
+        backup_count=1,
+    )
+    for index in range(20):
+        record = logging.LogRecord(
+            name="tripplanner.worker",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=index,
+            msg="Job stage changed",
+            args=(),
+            exc_info=None,
+        )
+        record.job_id = "12345678-1234-5678-1234-567812345678"
+        record.stage = "generating"
+        handler.emit(record)
+    handler.close()
+
+    assert (tmp_path / "app.jsonl").exists()
+    assert (tmp_path / "app.jsonl.1").exists()

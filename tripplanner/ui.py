@@ -90,6 +90,7 @@ INDEX_HTML = """<!doctype html>
                 <div class="auth-form-actions">
                   <button type="submit" class="button">Увійти</button>
                   <a class="button secondary" href="/register" data-nav>Створити обліковий запис</a>
+                  <a class="button secondary" href="/forgot-password" data-nav>Забули пароль?</a>
                 </div>
               </form>
             </section>
@@ -135,6 +136,41 @@ INDEX_HTML = """<!doctype html>
                 <button type="submit" class="button secondary verify-resend-button">Надіслати лист повторно</button>
               </form>
               <div id="development-verification" class="notice" hidden></div>
+            </section>
+            <section id="forgot-password-panel" data-auth-view="forgot-password" aria-labelledby="forgot-password-title" hidden>
+              <h2 id="forgot-password-title">Відновлення пароля</h2>
+              <p class="hint">Вкажіть адресу облікового запису. Якщо він існує, надішлемо одноразове посилання.</p>
+              <form id="password-reset-request-form">
+                <div class="field full">
+                  <label for="password-reset-email">Електронна пошта</label>
+                  <input id="password-reset-email" name="email" type="email" autocomplete="email" required maxlength="254">
+                </div>
+                <div class="auth-form-actions">
+                  <button type="submit" class="button">Надіслати посилання</button>
+                  <a class="button secondary" href="/login" data-nav>Повернутися до входу</a>
+                </div>
+              </form>
+              <div id="development-password-reset" class="notice" hidden></div>
+            </section>
+            <section id="reset-password-panel" data-auth-view="reset-password" aria-labelledby="reset-password-title" hidden>
+              <h2 id="reset-password-title">Задайте новий пароль</h2>
+              <p class="hint" id="reset-password-description">Посилання одноразове та діє обмежений час.</p>
+              <form id="password-reset-confirm-form">
+                <div class="field-grid">
+                  <div class="field full">
+                    <label for="new-password">Новий пароль</label>
+                    <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="6" maxlength="128">
+                  </div>
+                  <div class="field full">
+                    <label for="new-password-confirm">Повторіть новий пароль</label>
+                    <input id="new-password-confirm" name="password_confirm" type="password" autocomplete="new-password" required minlength="6" maxlength="128">
+                  </div>
+                </div>
+                <div class="auth-form-actions">
+                  <button type="submit" class="button">Зберегти новий пароль</button>
+                  <a class="button secondary" href="/login" data-nav>Повернутися до входу</a>
+                </div>
+              </form>
             </section>
             <p class="notice" id="auth-status" role="status" aria-live="polite" hidden></p>
           </section>
@@ -197,6 +233,15 @@ INDEX_HTML = """<!doctype html>
                 <p>Додайте напрямок, дати й побажання — решту можна спокійно перевірити перед створенням плану.</p>
                 <a class="button" href="/new" data-nav>Створити першу подорож</a>
               </div>
+
+              <section class="card account-danger-zone" aria-labelledby="account-danger-title">
+                <div>
+                  <p class="eyebrow">КЕРУВАННЯ ДАНИМИ</p>
+                  <h2 id="account-danger-title">Видалення облікового запису</h2>
+                  <p class="hint">Обліковий запис, усі подорожі, плани, їхні версії та активні сеанси буде видалено без можливості відновлення.</p>
+                </div>
+                <button type="button" class="button danger-button" id="delete-account-open">Видалити акаунт і дані</button>
+              </section>
             </section>
 
             <section class="page-view" id="trips-page" data-view="trips" hidden>
@@ -444,6 +489,23 @@ INDEX_HTML = """<!doctype html>
           </div>
         </main>
       </div>
+
+      <dialog class="delete-account-dialog" id="delete-account-dialog" aria-labelledby="delete-account-title">
+        <form id="delete-account-form">
+          <p class="eyebrow">ЦЮ ДІЮ НЕ МОЖНА СКАСУВАТИ</p>
+          <h2 id="delete-account-title">Видалити акаунт назавжди?</h2>
+          <p class="hint">Буде безповоротно видалено акаунт і всю збережену історію подорожей. Для підтвердження введіть поточний пароль.</p>
+          <div class="field">
+            <label for="delete-account-password">Поточний пароль</label>
+            <input id="delete-account-password" name="password" type="password" autocomplete="current-password" required maxlength="128" aria-describedby="delete-account-status">
+          </div>
+          <p class="provider-settings-status" id="delete-account-status" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button type="button" class="button secondary" id="delete-account-cancel">Залишити акаунт</button>
+            <button type="submit" class="button danger-button" id="delete-account-submit">Видалити назавжди</button>
+          </div>
+        </form>
+      </dialog>
     </div>
     <script>
       const form = document.querySelector("#plan-form");
@@ -460,6 +522,8 @@ INDEX_HTML = """<!doctype html>
         login: ["ОБЛІКОВИЙ ЗАПИС", "Вхід"],
         register: ["ОБЛІКОВИЙ ЗАПИС", "Реєстрація"],
         verify: ["ПІДТВЕРДЖЕННЯ", "Перевірка пошти"],
+        "forgot-password": ["ОБЛІКОВИЙ ЗАПИС", "Відновлення пароля"],
+        "reset-password": ["ОБЛІКОВИЙ ЗАПИС", "Новий пароль"],
         dashboard: ["Ваш простір", "Огляд подорожей"],
         trips: ["ВАША ІСТОРІЯ", "Мої подорожі"],
         new: ["НОВА ПОДОРОЖ", "Створення плану"],
@@ -547,6 +611,7 @@ INDEX_HTML = """<!doctype html>
       let currentProviderMode = "mock";
       let csrfToken = "";
       let verificationToken = "";
+      let passwordResetToken = "";
       let authNotice = "";
       let activeJobId = null;
       let activeEventSource = null;
@@ -955,6 +1020,101 @@ INDEX_HTML = """<!doctype html>
         }
       }
 
+      async function requestPasswordReset(event) {
+        event.preventDefault();
+        const resetForm = document.querySelector("#password-reset-request-form");
+        if (!resetForm.reportValidity()) return;
+        const button = resetForm.querySelector("button");
+        const developmentNote = document.querySelector("#development-password-reset");
+        button.disabled = true;
+        developmentNote.hidden = true;
+        showAuthMessage("Надсилаємо інструкцію, якщо обліковий запис існує…");
+        try {
+          const response = await fetch("/api/v1/auth/password-reset", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            credentials: "same-origin",
+            body: JSON.stringify({
+              email: document.querySelector("#password-reset-email").value.trim()
+            })
+          });
+          const body = await response.json();
+          if (!response.ok) {
+            const retryAfter = response.headers.get("Retry-After");
+            showAuthMessage(
+              body.error?.message || "Не вдалося надіслати інструкцію.",
+              true
+            );
+            if (retryAfter) showAuthMessage(`Спробуйте через ${retryAfter} с.`, true);
+            return;
+          }
+          showAuthMessage(body.message);
+          if (body.reset_url) {
+            const resetUrl = new URL(body.reset_url, window.location.origin);
+            if (resetUrl.origin === window.location.origin) {
+              developmentNote.replaceChildren();
+              const link = document.createElement("a");
+              link.className = "text-link";
+              link.href = `${resetUrl.pathname}${resetUrl.search}${resetUrl.hash}`;
+              link.textContent = "Відкрити посилання для відновлення пароля";
+              link.dataset.nav = "";
+              developmentNote.append(link);
+              developmentNote.hidden = false;
+            }
+          }
+        } catch {
+          showAuthMessage("Не вдалося надіслати запит. Перевірте з’єднання.", true);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function confirmPasswordReset(event) {
+        event.preventDefault();
+        const resetForm = document.querySelector("#password-reset-confirm-form");
+        const password = document.querySelector("#new-password");
+        const confirmation = document.querySelector("#new-password-confirm");
+        confirmation.setCustomValidity(
+          password.value === confirmation.value ? "" : "Паролі не збігаються."
+        );
+        if (!resetForm.reportValidity()) return;
+        if (!passwordResetToken) {
+          showAuthMessage("У посиланні немає токена. Запросіть нове посилання.", true);
+          return;
+        }
+        const button = resetForm.querySelector("button");
+        button.disabled = true;
+        showAuthMessage("Зберігаємо новий пароль…");
+        try {
+          const response = await fetch("/api/v1/auth/password-reset/confirm", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            credentials: "same-origin",
+            body: JSON.stringify({
+              token: passwordResetToken,
+              password: password.value
+            })
+          });
+          const body = await response.json();
+          if (!response.ok) {
+            showAuthMessage(
+              body.error?.message || "Посилання недійсне або застаріло.",
+              true
+            );
+            return;
+          }
+          passwordResetToken = "";
+          resetForm.reset();
+          authNotice = body.message;
+          await navigateTo("/login");
+          showAuthMessage(authNotice);
+        } catch {
+          showAuthMessage("Не вдалося змінити пароль. Перевірте з’єднання та повторіть спробу.", true);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
       async function restoreSession() {
         try {
           const response = await fetch("/api/v1/auth/me", {credentials: "same-origin"});
@@ -1042,6 +1202,13 @@ INDEX_HTML = """<!doctype html>
       function routeForPath(pathname) {
         if (pathname === "/login") return {page: "login"};
         if (pathname === "/register") return {page: "register"};
+        if (pathname === "/forgot-password") return {page: "forgot-password"};
+        if (pathname === "/reset-password") {
+          return {
+            page: "reset-password",
+            token: new URLSearchParams(window.location.hash.slice(1)).get("token") || ""
+          };
+        }
         if (pathname === "/verify-email") {
           return {
             page: "verify",
@@ -1062,7 +1229,13 @@ INDEX_HTML = """<!doctype html>
           window.history.replaceState(null, "", path);
           route = {page: currentUser ? "dashboard" : "login"};
         }
-        const authPages = ["login", "register", "verify"];
+        const authPages = [
+          "login",
+          "register",
+          "verify",
+          "forgot-password",
+          "reset-password"
+        ];
         if (!currentUser && !authPages.includes(route.page)) {
           window.history.replaceState(null, "", "/login");
           route = {page: "login"};
@@ -1071,6 +1244,7 @@ INDEX_HTML = """<!doctype html>
           route = {page: "dashboard"};
         }
         verificationToken = route.page === "verify" ? route.token : "";
+        passwordResetToken = route.page === "reset-password" ? route.token : "";
         document.querySelector("#auth-card").hidden = Boolean(currentUser);
         document.querySelector("#workspace").hidden = !currentUser;
         document.querySelectorAll("[data-auth-view]").forEach((view) => {
@@ -1078,6 +1252,8 @@ INDEX_HTML = """<!doctype html>
         });
         const verificationLink = document.querySelector("#development-verification");
         if (route.page !== "verify") verificationLink.hidden = true;
+        const passwordResetLink = document.querySelector("#development-password-reset");
+        if (route.page !== "forgot-password") passwordResetLink.hidden = true;
         if (route.page === "verify" && !verificationToken) {
           document.querySelector("#verify-description").textContent =
             "Відкрийте посилання з листа або надішліть його повторно за формою нижче.";
@@ -1086,6 +1262,10 @@ INDEX_HTML = """<!doctype html>
           document.querySelector("#verify-description").textContent =
             "Посилання знайдено. Натисніть кнопку, щоб підтвердити адресу.";
           document.querySelector("#verify-button").hidden = false;
+        }
+        if (route.page === "reset-password" && !passwordResetToken) {
+          document.querySelector("#reset-password-description").textContent =
+            "У посиланні немає токена. Запросіть нове посилання для відновлення.";
         }
         document.querySelectorAll("[data-view]").forEach((view) => {
           view.hidden = view.dataset.view !== route.page;
@@ -1264,7 +1444,12 @@ INDEX_HTML = """<!doctype html>
         document.querySelector("#detail-dates").textContent = formattedTripDates(job);
         const providerMode = job.provider_mode || "mock";
         const providerPill = document.querySelector("#detail-provider-mode");
-        providerPill.textContent = providerMode === "mock" ? "Генератор: mock" : "Генератор: OpenAI";
+        const providerNames = {
+          mock: "Демо-генератор: mock",
+          ollama: "Локальна модель Ollama",
+          openai_compat: "OpenAI-сумісна модель"
+        };
+        providerPill.textContent = providerNames[providerMode] || "Генератор: невідомий режим";
         providerPill.dataset.status = providerMode === "mock" ? "queued" : "completed";
         const statusPill = document.querySelector("#detail-status");
         statusPill.dataset.status = job.status;
@@ -1286,7 +1471,7 @@ INDEX_HTML = """<!doctype html>
         }
         target.replaceChildren();
         if (job.status === "completed" && job.plan) {
-          displayPlan(job.plan, target);
+          displayPlan(job.plan, target, job.id);
           if (!googleMapsLoaded) {
             googleMapsLoaded = true;
             void loadGoogleMapsInfo(job.id, googleMapsPanel);
@@ -1731,10 +1916,41 @@ INDEX_HTML = """<!doctype html>
         return list;
       }
 
-      function displayPlan(plan, target) {
+      function displayPlan(plan, target, jobId) {
         const title = document.createElement("h2");
         title.textContent = `Ваш план подорожі: ${plan.destination}`;
         target.replaceChildren(title);
+        const actions = document.createElement("div");
+        actions.className = "plan-actions";
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "button secondary small";
+        editButton.textContent = "Редагувати маршрут";
+        editButton.addEventListener("click", () => {
+          renderPlanEditor(plan, jobId, actions);
+        });
+        const historyButton = document.createElement("button");
+        historyButton.type = "button";
+        historyButton.className = "button secondary small";
+        historyButton.textContent = "Версії";
+        historyButton.addEventListener("click", () => {
+          void loadPlanHistory(plan, jobId, actions);
+        });
+        const markdownLink = document.createElement("a");
+        markdownLink.className = "button secondary small";
+        markdownLink.href = `/api/v1/jobs/${encodeURIComponent(jobId)}/export?format=markdown`;
+        markdownLink.textContent = "Завантажити Markdown";
+        const jsonLink = document.createElement("a");
+        jsonLink.className = "button secondary small";
+        jsonLink.href = `/api/v1/jobs/${encodeURIComponent(jobId)}/export?format=json`;
+        jsonLink.textContent = "Завантажити JSON";
+        const printButton = document.createElement("button");
+        printButton.type = "button";
+        printButton.className = "button secondary small";
+        printButton.textContent = "Друк";
+        printButton.addEventListener("click", () => window.print());
+        actions.append(editButton, historyButton, markdownLink, jsonLink, printButton);
+        target.append(actions);
 
         const badges = document.createElement("div");
         badges.className = "badges";
@@ -1750,6 +1966,10 @@ INDEX_HTML = """<!doctype html>
         source.className = "badge";
         source.textContent = sourceNames[plan.source] || "Джерело не вказане";
         badges.append(source);
+        const version = document.createElement("span");
+        version.className = "badge";
+        version.textContent = `Версія плану: ${plan.version || 1}`;
+        badges.append(version);
         const budget = document.createElement("span");
         budget.className = "badge";
         budget.textContent = `Бюджет: ${plan.budget} ${plan.currency}`;
@@ -1802,7 +2022,9 @@ INDEX_HTML = """<!doctype html>
               const rain = day.precipitation_probability !== null
                 ? ` · ймовірність опадів ${day.precipitation_probability}%`
                 : "";
-              item.innerHTML = `<strong>${day.date}</strong>${temperature}${rain}`;
+              const date = document.createElement("strong");
+              date.textContent = day.date;
+              item.append(date, document.createTextNode(`${temperature}${rain}`));
               weatherList.append(item);
             }
           } else {
@@ -1858,6 +2080,230 @@ INDEX_HTML = """<!doctype html>
         newPlan.dataset.nav = "";
         newPlan.textContent = "Створити інший план";
         target.append(newPlan);
+      }
+
+      function renderPlanEditor(plan, jobId, actions) {
+        const existing = actions.nextElementSibling;
+        if (existing?.classList.contains("plan-editor")) {
+          existing.remove();
+          return;
+        }
+        document.querySelectorAll(".plan-editor, .plan-history").forEach((item) => item.remove());
+        const form = document.createElement("form");
+        form.className = "plan-editor";
+        const heading = document.createElement("h3");
+        heading.textContent = "Редагування активностей";
+        const hint = document.createElement("p");
+        hint.className = "hint";
+        hint.textContent = "На кожен день потрібно від 2 до 5 активностей. Зміни перевіряються сервером і зберігаються новою версією.";
+        form.append(heading, hint);
+        for (const [dayIndex, day] of plan.days.entries()) {
+          const fieldset = document.createElement("fieldset");
+          fieldset.className = "plan-edit-day";
+          fieldset.dataset.dayIndex = String(dayIndex);
+          const legend = document.createElement("legend");
+          legend.textContent = day.date;
+          fieldset.append(legend);
+          for (const [activityIndex, activity] of day.activities.entries()) {
+            appendPlanActivityField(fieldset, activity, dayIndex, activityIndex);
+          }
+          const addButton = document.createElement("button");
+          addButton.type = "button";
+          addButton.className = "button secondary small add-plan-activity";
+          addButton.textContent = "Додати активність";
+          addButton.addEventListener("click", () => {
+            const fields = fieldset.querySelectorAll("textarea");
+            if (fields.length >= 5) return;
+            appendPlanActivityField(fieldset, "", dayIndex, fields.length);
+            updatePlanActivityControls(fieldset);
+          });
+          fieldset.append(addButton);
+          updatePlanActivityControls(fieldset);
+          form.append(fieldset);
+        }
+        const saveButton = document.createElement("button");
+        saveButton.type = "submit";
+        saveButton.className = "button";
+        saveButton.textContent = "Зберегти нову версію";
+        const cancelButton = document.createElement("button");
+        cancelButton.type = "button";
+        cancelButton.className = "button secondary";
+        cancelButton.textContent = "Скасувати";
+        cancelButton.addEventListener("click", () => form.remove());
+        const status = document.createElement("p");
+        status.className = "notice";
+        status.hidden = true;
+        status.setAttribute("aria-live", "polite");
+        form.append(saveButton, cancelButton, status);
+        actions.after(form);
+        form.addEventListener("click", (event) => {
+          if (!(event.target instanceof Element)
+            || !event.target.matches(".remove-plan-activity")) return;
+          const fieldset = event.target.closest("fieldset");
+          if (fieldset.querySelectorAll("textarea").length <= 2) return;
+          event.target.closest(".plan-edit-activity").remove();
+          updatePlanActivityControls(fieldset);
+        });
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          saveButton.disabled = true;
+          const days = plan.days.map((day, dayIndex) => {
+            const fieldset = form.querySelector(`[data-day-index="${dayIndex}"]`);
+            return {
+              ...day,
+              activities: Array.from(fieldset.querySelectorAll("textarea"))
+                .map((field) => field.value.trim())
+            };
+          });
+          try {
+            const response = await apiFetch(
+              `/api/v1/jobs/${encodeURIComponent(jobId)}/plan`,
+              {
+                method: "PUT",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({expected_version: plan.version || 1, days})
+              }
+            );
+            if (response.status === 401) {
+              requireLogin("Сеанс завершився. Увійдіть знову.");
+              return;
+            }
+            if (response.status === 409) {
+              await pollJob(jobId);
+              document.querySelector("#job-message").textContent =
+                "План уже змінено в іншій вкладці. Завантажили актуальну версію.";
+              return;
+            }
+            if (!response.ok) {
+              status.hidden = false;
+              status.classList.add("error");
+              status.textContent = response.status === 422
+                ? "Перевірте активності: потрібно 2–5 різних пунктів на кожен день."
+                : "Не вдалося зберегти зміни. Спробуйте ще раз.";
+              return;
+            }
+            await pollJob(jobId);
+          } catch {
+            status.hidden = false;
+            status.classList.add("error");
+            status.textContent = "Не вдалося з’єднатися із сервером. Введений текст залишився у формі.";
+          } finally {
+            saveButton.disabled = false;
+          }
+        });
+      }
+
+      function appendPlanActivityField(fieldset, activity, dayIndex, activityIndex) {
+        const row = document.createElement("div");
+        row.className = "plan-edit-activity";
+        const label = document.createElement("label");
+        const input = document.createElement("textarea");
+        input.id = `plan-edit-${dayIndex}-${crypto.randomUUID()}`;
+        input.maxLength = 500;
+        input.required = true;
+        input.value = activity;
+        label.htmlFor = input.id;
+        label.textContent = `Активність ${activityIndex + 1}`;
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "button secondary small remove-plan-activity";
+        removeButton.textContent = "Прибрати";
+        removeButton.setAttribute("aria-label", `Прибрати активність ${activityIndex + 1}`);
+        row.append(label, input, removeButton);
+        const addButton = fieldset.querySelector(".add-plan-activity");
+        fieldset.insertBefore(row, addButton || null);
+        updatePlanActivityControls(fieldset);
+      }
+
+      function updatePlanActivityControls(fieldset) {
+        const activityCount = fieldset.querySelectorAll("textarea").length;
+        const addButton = fieldset.querySelector(".add-plan-activity");
+        if (addButton) addButton.disabled = activityCount >= 5;
+        fieldset.querySelectorAll(".remove-plan-activity").forEach((button) => {
+          button.disabled = activityCount <= 2;
+        });
+      }
+
+      async function loadPlanHistory(plan, jobId, actions) {
+        document.querySelectorAll(".plan-editor, .plan-history").forEach((item) => item.remove());
+        const panel = document.createElement("section");
+        panel.className = "plan-history";
+        const heading = document.createElement("h3");
+        heading.textContent = "Попередні версії";
+        const status = document.createElement("p");
+        status.className = "hint";
+        status.textContent = "Завантажуємо історію…";
+        panel.append(heading, status);
+        actions.after(panel);
+        try {
+          const response = await apiFetch(
+            `/api/v1/jobs/${encodeURIComponent(jobId)}/revisions`
+          );
+          if (response.status === 401) {
+            requireLogin("Сеанс завершився. Увійдіть знову.");
+            return;
+          }
+          if (!response.ok) throw new Error("revision_load_failed");
+          const revisions = (await response.json()).revisions || [];
+          const list = document.createElement("ol");
+          for (const revision of revisions) {
+            const item = document.createElement("li");
+            const label = document.createElement("span");
+            label.textContent = `Версія ${revision.version} · ${new Date(revision.created_at).toLocaleString()}`;
+            item.append(label);
+            if (revision.version !== plan.version) {
+              const restoreButton = document.createElement("button");
+              restoreButton.type = "button";
+              restoreButton.className = "button secondary small";
+              restoreButton.textContent = "Відновити";
+              restoreButton.addEventListener("click", async () => {
+                restoreButton.disabled = true;
+                try {
+                  const restored = await apiFetch(
+                    `/api/v1/jobs/${encodeURIComponent(jobId)}/plan`,
+                    {
+                      method: "PUT",
+                      headers: {"Content-Type": "application/json"},
+                      body: JSON.stringify({
+                        expected_version: plan.version || 1,
+                        days: revision.plan.days
+                      })
+                    }
+                  );
+                  if (restored.status === 401) {
+                    requireLogin("Сеанс завершився. Увійдіть знову.");
+                    return;
+                  }
+                  if (restored.status === 409) {
+                    await pollJob(jobId);
+                    return;
+                  }
+                  if (restored.ok) {
+                    await pollJob(jobId);
+                    return;
+                  }
+                } catch {
+                  if (!status.isConnected) panel.append(status);
+                  status.className = "notice error";
+                  status.textContent = "Не вдалося з’єднатися із сервером. Спробуйте повторити дію.";
+                }
+                restoreButton.disabled = false;
+                if (!status.isConnected) panel.append(status);
+                status.className = "notice error";
+                if (!status.textContent) {
+                  status.textContent = "Не вдалося відновити версію. Оновіть сторінку та повторіть спробу.";
+                }
+              });
+              item.append(restoreButton);
+            }
+            list.append(item);
+          }
+          status.remove();
+          panel.append(list);
+        } catch {
+          status.className = "notice error";
+          status.textContent = "Не вдалося завантажити історію версій.";
+        }
       }
 
       async function loadGoogleMapsInfo(jobId, target) {
@@ -2064,6 +2510,8 @@ INDEX_HTML = """<!doctype html>
       });
       document.querySelector("#verify-button").addEventListener("click", verifyEmail);
       document.querySelector("#resend-form").addEventListener("submit", resendVerification);
+      document.querySelector("#password-reset-request-form").addEventListener("submit", requestPasswordReset);
+      document.querySelector("#password-reset-confirm-form").addEventListener("submit", confirmPasswordReset);
       document.querySelector("#provider-mode").addEventListener("change", (event) => {
         document.querySelector("#save-provider-mode").disabled =
           event.target.value === currentProviderMode;
@@ -2107,6 +2555,53 @@ INDEX_HTML = """<!doctype html>
           showAuthMessage("Не вдалося завершити сеанс. Перевірте з’єднання й повторіть спробу.", true);
         }
       });
+      const deleteAccountDialog = document.querySelector("#delete-account-dialog");
+      const deleteAccountForm = document.querySelector("#delete-account-form");
+      const deleteAccountStatus = document.querySelector("#delete-account-status");
+      document.querySelector("#delete-account-open").addEventListener("click", () => {
+        deleteAccountForm.reset();
+        deleteAccountStatus.textContent = "";
+        deleteAccountStatus.classList.remove("error");
+        deleteAccountDialog.showModal();
+        document.querySelector("#delete-account-password").focus();
+      });
+      document.querySelector("#delete-account-cancel").addEventListener("click", () => {
+        deleteAccountDialog.close();
+      });
+      deleteAccountForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submitButton = document.querySelector("#delete-account-submit");
+        submitButton.disabled = true;
+        deleteAccountStatus.textContent = "Перевіряємо пароль і видаляємо дані…";
+        deleteAccountStatus.classList.remove("error");
+        try {
+          const response = await apiFetch("/api/v1/auth/account", {
+            method: "DELETE",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+              password: document.querySelector("#delete-account-password").value
+            })
+          });
+          if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            const message = body.error?.code === "unauthorized"
+              ? "Пароль не підтверджено. Перевірте його й спробуйте ще раз."
+              : body.error?.message || "Не вдалося видалити акаунт. Спробуйте ще раз.";
+            throw new Error(message);
+          }
+          localStorage.removeItem(planSettingsStorageKey);
+          sessionStorage.removeItem("tripplanner:activeJobId");
+          sessionStorage.removeItem("tripplanner:pendingSubmission");
+          deleteAccountDialog.close();
+          requireLogin("Обліковий запис і всі збережені подорожі безповоротно видалено.");
+        } catch (error) {
+          deleteAccountStatus.textContent = error instanceof Error
+            ? error.message
+            : "Не вдалося видалити акаунт. Перевірте з’єднання й повторіть спробу.";
+          deleteAccountStatus.classList.add("error");
+          submitButton.disabled = false;
+        }
+      });
       document.querySelector("#cancel-job").addEventListener("click", async () => {
         if (!activeJobId) return;
         const button = document.querySelector("#cancel-job");
@@ -2135,13 +2630,16 @@ INDEX_HTML = """<!doctype html>
           const response = await fetch("/health", {cache: "no-store", signal: controller.signal});
           if (!response.ok) throw new Error("Не вдалося перевірити доступність сервісу.");
           const health = await response.json();
-          serviceState.dataset.state = "ok";
+          serviceState.dataset.state = health.checks.ai_enabled ? "ok" : "disabled";
           const providerNames = {
             mock: "демонстраційний генератор",
             ollama: "локальна модель Ollama",
             openai_compat: "OpenAI-сумісний AI-провайдер"
           };
-          if (health.checks.ai_mode === "demo") {
+          if (!health.checks.ai_enabled) {
+            serviceState.textContent = "Сервер доступний, але створення планів вимкнено конфігурацією AI_ENABLED=false.";
+            aiModeNote.textContent = "Адміністратор може знову ввімкнути планування, встановивши AI_ENABLED=true і перезапустивши сервіс.";
+          } else if (health.checks.ai_mode === "demo") {
             serviceState.textContent = "Сервер доступний. План створює демонстраційний генератор, не зовнішня AI-модель.";
             aiModeNote.textContent = "Для AI-планів можна вибрати локальну Ollama без оплати за токени або налаштувати хмарний провайдер з API-ключем.";
           } else if (health.checks.ai_mode === "local") {

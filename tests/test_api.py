@@ -1,11 +1,15 @@
+import asyncio
 import json
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
+import pytest
 from pydantic import SecretStr
 from fastapi.testclient import TestClient
 
 from tripplanner.config import Settings
+from tripplanner.errors import TripPlannerError
 from tripplanner.main import create_app
 from tripplanner.models import LiveTravelInfo, PlanRequest
 from tripplanner.services.google_maps import GoogleMapsService
@@ -143,6 +147,95 @@ def test_admin_can_select_local_ollama_without_api_key_or_token_prices() -> None
     assert health.json()["checks"]["model"] == "qwen2.5:3b"
 
 
+def test_health_exposes_ai_switch_and_circuit_state_without_model_calls() -> None:
+    with TestClient(create_app(Settings(storage_backend="memory"))) as client:
+        response = client.get("/health")
+
+    checks = response.json()["checks"]
+    assert response.status_code == 200
+    assert checks["ai_enabled"] is True
+    assert checks["circuit_breaker_scope"] == "process"
+    assert checks["circuit_breakers"]["ollama"]["state"] == "closed"
+
+
+def test_health_reads_shared_sqlite_circuit_breaker_state(tmp_path) -> None:
+    app = create_app(
+        Settings(
+            storage_backend="sqlite",
+            sqlite_path=tmp_path / "health-breaker.sqlite3",
+        )
+    )
+    with TestClient(app) as client:
+        asyncio.run(
+            app.state.store.record_provider_circuit_failure(
+                "ollama", failure_threshold=1
+            )
+        )
+        response = client.get("/health")
+
+    checks = response.json()["checks"]
+    assert checks["circuit_breaker_scope"] == "shared_store"
+    assert checks["circuit_breakers"]["ollama"]["state"] == "open"
+
+
+def test_ai_switch_rejects_new_jobs_when_disabled() -> None:
+    settings = Settings(storage_backend="memory", ai_enabled=False)
+    with TestClient(create_app(settings)) as client:
+        csrf = register(client)
+        response = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf},
+        )
+        health = client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "provider_unavailable"
+    assert health.json()["status"] == "degraded"
+    assert health.json()["checks"]["ai_enabled"] is False
+
+
+def test_ai_job_limit_returns_retry_after_and_preserves_idempotent_replays(
+    monkeypatch,
+) -> None:
+    async def no_live_data(
+        service: LiveTravelService, request: PlanRequest
+    ) -> LiveTravelInfo:
+        del service, request
+        return LiveTravelInfo()
+
+    monkeypatch.setattr(LiveTravelService, "collect", no_live_data)
+    settings = Settings(
+        storage_backend="memory",
+        ai_jobs_per_user_per_day=1,
+        mock_delay_seconds=0,
+    )
+    with TestClient(create_app(settings)) as client:
+        csrf = register(client)
+        first = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "same-job"},
+        )
+        replay = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "same-job"},
+        )
+        limited = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "second-job"},
+        )
+
+    assert first.status_code == 202
+    assert replay.status_code == 202
+    assert replay.json()["created"] is False
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) > 0
+    assert limited.json()["error"]["code"] == "rate_limited"
+
+
 def test_registration_allows_immediate_login_without_email_delivery() -> None:
     with TestClient(create_app()) as client:
         registration = client.post(
@@ -179,6 +272,65 @@ def test_registration_accepts_six_character_password_and_rejects_five() -> None:
 
     assert too_short.status_code == 422
     assert accepted.status_code == 201
+
+
+def test_account_deletion_requires_password_and_revokes_account() -> None:
+    app = create_app(Settings(storage_backend="memory"))
+    with TestClient(app) as client:
+        csrf = register(client, "delete-me@example.com")
+        user_id = client.get("/api/v1/auth/me").json()["user"]["id"]
+        cache_expiry = datetime.now(timezone.utc) + timedelta(hours=1)
+        asyncio.run(
+            app.state.store.set_plan_cache(
+                user_id,
+                "trip-cache",
+                {"days": []},
+                cache_expiry,
+            )
+        )
+        wrong_password = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": "not the password"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        still_signed_in = client.get("/api/v1/auth/me")
+        deleted = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": "correct horse battery staple"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        signed_out = client.get("/api/v1/auth/me")
+        users_after_deletion = len(app.state.store._users)
+        sessions_after_deletion = len(app.state.store._sessions)
+        recreated = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "delete-me@example.com",
+                "password": "correct horse battery staple",
+            },
+        )
+
+    assert wrong_password.status_code == 401
+    assert still_signed_in.status_code == 200
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert "tripplanner_session=" in deleted.headers["set-cookie"]
+    assert signed_out.status_code == 401
+    assert recreated.status_code == 201
+    assert users_after_deletion == 0
+    assert sessions_after_deletion == 0
+    assert app.state.store._plan_cache == {}
+    with pytest.raises(TripPlannerError):
+        asyncio.run(
+            app.state.store.set_plan_cache(
+                user_id,
+                "late-worker-cache",
+                {"days": []},
+                cache_expiry,
+            )
+        )
 
 
 def test_registration_persists_across_app_restart(tmp_path) -> None:
@@ -334,6 +486,82 @@ def test_worker_persists_result_and_emits_replayable_events(monkeypatch) -> None
     assert replay_after_latest.text == ""
 
 
+def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypatch) -> None:
+    async def no_live_data(
+        service: LiveTravelService, request: PlanRequest
+    ) -> LiveTravelInfo:
+        return LiveTravelInfo()
+
+    monkeypatch.setattr(LiveTravelService, "collect", no_live_data)
+    with TestClient(create_app(Settings(mock_delay_seconds=0.01))) as client:
+        csrf = register(client, "planner@example.com")
+        created = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "editable-job"},
+        )
+        job_id = created.json()["job"]["id"]
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            job = client.get(f"/api/v1/jobs/{job_id}").json()["job"]
+            if job["status"] in {"completed", "failed", "cancelled"}:
+                break
+            time.sleep(0.02)
+        assert job["status"] == "completed"
+        plan = job["plan"]
+        days = plan["days"]
+
+        invalid_days = json.loads(json.dumps(days))
+        invalid_days[0]["activities"] = [
+            invalid_days[0]["activities"][0],
+            invalid_days[0]["activities"][0],
+        ]
+        invalid = client.put(
+            f"/api/v1/jobs/{job_id}/plan",
+            json={"expected_version": 1, "days": invalid_days},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert invalid.status_code == 422
+
+        edited_days = json.loads(json.dumps(days))
+        edited_days[0]["activities"][0] += " Збережена користувачем примітка."
+        updated = client.put(
+            f"/api/v1/jobs/{job_id}/plan",
+            json={"expected_version": 1, "days": edited_days},
+            headers={"X-CSRF-Token": csrf},
+        )
+        stale = client.put(
+            f"/api/v1/jobs/{job_id}/plan",
+            json={"expected_version": 1, "days": days},
+            headers={"X-CSRF-Token": csrf},
+        )
+        revisions = client.get(f"/api/v1/jobs/{job_id}/revisions")
+        markdown = client.get(f"/api/v1/jobs/{job_id}/export?format=markdown")
+        json_export = client.get(f"/api/v1/jobs/{job_id}/export?format=json")
+
+        assert updated.status_code == 200
+        assert updated.json()["plan"]["version"] == 2
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "plan_version_conflict"
+        assert [item["version"] for item in revisions.json()["revisions"]] == [1, 2]
+        assert "Збережена користувачем примітка" in markdown.text
+        assert json.loads(json_export.text)["version"] == 2
+        assert "attachment;" in markdown.headers["content-disposition"]
+
+        client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+        csrf_other = register(client, "other@example.com")
+        hidden_edit = client.put(
+            f"/api/v1/jobs/{job_id}/plan",
+            json={"expected_version": 2, "days": edited_days},
+            headers={"X-CSRF-Token": csrf_other},
+        )
+        hidden_export = client.get(f"/api/v1/jobs/{job_id}/export")
+        hidden_revisions = client.get(f"/api/v1/jobs/{job_id}/revisions")
+
+    assert hidden_edit.status_code == hidden_export.status_code == 404
+    assert hidden_revisions.status_code == 404
+
+
 def test_cancellation_during_generation_does_not_save_a_plan() -> None:
     with TestClient(create_app(Settings(mock_delay_seconds=2))) as client:
         csrf = register(client)
@@ -388,12 +616,34 @@ def test_unknown_request_fields_are_not_echoed() -> None:
     assert "private-user-content" not in response.text
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("travel_style", "unvalidated-style"),
+        ("accommodation_type", "penthouse"),
+    ],
+)
+def test_plan_validation_returns_safe_names_for_all_preferences(field: str, value: str) -> None:
+    payload = valid_request()
+    payload[field] = value
+    with TestClient(create_app()) as client:
+        csrf = register(client)
+        response = client.post(
+            "/api/v1/jobs", json=payload, headers={"X-CSRF-Token": csrf}
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"] == [field]
+
+
 def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> None:
     client = TestClient(create_app())
     page = client.get("/")
     login_page = client.get("/login")
     register_page = client.get("/register")
     verify_page = client.get("/verify-email")
+    forgot_password_page = client.get("/forgot-password")
+    reset_password_page = client.get("/reset-password")
     dashboard = client.get("/dashboard")
     trips = client.get("/trips")
     new_trip = client.get("/new")
@@ -403,6 +653,9 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
 
     assert page.status_code == login_page.status_code == 200
     assert register_page.status_code == verify_page.status_code == 200
+    assert forgot_password_page.status_code == reset_password_page.status_code == 200
+    assert 'id="password-reset-request-form"' in forgot_password_page.text
+    assert 'id="password-reset-confirm-form"' in reset_password_page.text
     assert dashboard.status_code == trips.status_code == new_trip.status_code == detail.status_code == 200
     assert unknown_ui_page.status_code == 404
     assert 'lang="uk"' in page.text
@@ -415,6 +668,7 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "Щонайменше 6 символів" in register_page.text
     assert "Підтвердьте електронну пошту" in verify_page.text
     assert 'href="/register"' in login_page.text
+    assert 'href="/forgot-password"' in login_page.text
     assert 'href="/login"' in register_page.text
     assert "Мої подорожі" in page.text
     assert 'data-view="dashboard"' in page.text
@@ -422,6 +676,8 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert 'data-view="new"' in page.text
     assert 'data-view="detail"' in page.text
     assert "EventSource" in page.text
+    assert "providerNames" in page.text
+    assert "innerHTML" not in page.text
     assert "планувальник пропонує маршрут" in new_trip.text
     assert "не підключений до чату Copilot" in page.text
     assert 'list="destination-options"' in new_trip.text

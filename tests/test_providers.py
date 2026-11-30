@@ -6,6 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from tripplanner.ai.budget import DailyBudget
+from tripplanner.ai.circuit_breaker import CircuitBreaker
+from tripplanner.ai.gateway import ProviderGateway
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
 from tripplanner.models import PlanRequest
@@ -13,6 +15,7 @@ from tripplanner.providers.base import ProviderCompletion
 from tripplanner.providers.ollama import OllamaProvider
 from tripplanner.providers.openai_compat import OpenAICompatProvider
 from tripplanner.providers.recorded import RecordedProvider
+from tripplanner.storage.store import MemoryTripPlannerStore
 
 
 def make_request(destination: str = "SecretDestination") -> PlanRequest:
@@ -204,6 +207,217 @@ def test_daily_budget_rejects_estimated_cost_over_configured_limit() -> None:
         DailyBudget(settings).reserve(input_tokens=2000, output_tokens=0)
 
     assert error.value.code == ErrorCode.DAILY_BUDGET_EXCEEDED
+
+
+def test_daily_budget_is_shared_between_instances_using_the_store() -> None:
+    async def reserve_twice() -> None:
+        settings = Settings(
+            daily_budget_usd="0.001",
+            input_cost_per_million_tokens="1000",
+            output_cost_per_million_tokens="0",
+        )
+        store = MemoryTripPlannerStore()
+        first = DailyBudget(settings, store)
+        second = DailyBudget(settings, store)
+        await first.reserve_async(input_tokens=1, output_tokens=0)
+
+        with pytest.raises(TripPlannerError) as error:
+            await second.reserve_async(input_tokens=1, output_tokens=0)
+
+        assert error.value.code == ErrorCode.DAILY_BUDGET_EXCEEDED
+
+    asyncio.run(reserve_twice())
+
+
+def test_provider_gateway_retries_temporary_failures_with_bounded_jitter() -> None:
+    class FlakyProvider:
+        calls = 0
+
+        async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
+            del request, prompt
+            self.calls += 1
+            if self.calls == 1:
+                raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
+            return ProviderCompletion(
+                content="{}",
+                input_tokens=1,
+                output_tokens=1,
+                model="mock",
+                source="mock",
+                latency_ms=1,
+            )
+
+    delays: list[float] = []
+
+    async def sleep(delay: float) -> None:
+        delays.append(delay)
+
+    async def run() -> tuple[ProviderCompletion, FlakyProvider]:
+        settings = Settings(
+            provider_max_retries=1,
+            provider_retry_base_delay_seconds=0.2,
+            provider_retry_max_delay_seconds=1,
+        )
+        provider = FlakyProvider()
+        gateway = ProviderGateway(
+            provider,
+            settings,
+            CircuitBreaker(3, 10),
+            asyncio.Semaphore(1),
+            deadline_seconds=2,
+            sleep=sleep,
+            random_value=lambda: 0.5,
+        )
+        completion = await gateway.generate(make_request(), "prompt")
+        return completion, provider
+
+    completion, provider = asyncio.run(run())
+
+    assert completion.content == "{}"
+    assert provider.calls == 2
+    assert delays == pytest.approx([0.3])
+
+
+def test_circuit_breaker_opens_allows_one_probe_and_recovers() -> None:
+    async def exercise() -> dict[str, int | str | None]:
+        breaker = CircuitBreaker(failure_threshold=2, recovery_seconds=0.01)
+        assert breaker.acquire()
+        breaker.record_failure()
+        assert breaker.acquire()
+        breaker.record_failure()
+        assert not breaker.acquire()
+        await asyncio.sleep(0.02)
+        assert breaker.snapshot()["state"] == "half_open"
+        assert breaker.acquire()
+        assert not breaker.acquire()
+        breaker.record_success()
+        return breaker.snapshot()
+
+    snapshot = asyncio.run(exercise())
+
+    assert snapshot == {
+        "state": "closed",
+        "failure_count": 0,
+        "retry_after_seconds": None,
+    }
+
+
+def test_provider_gateway_shares_breaker_state_through_store() -> None:
+    class UnavailableProvider:
+        calls = 0
+
+        async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
+            del request, prompt
+            self.calls += 1
+            raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
+
+    async def run() -> tuple[UnavailableProvider, ProviderFailure]:
+        settings = Settings(
+            provider_max_retries=0,
+            circuit_breaker_failure_threshold=1,
+        )
+        store = MemoryTripPlannerStore()
+        provider = UnavailableProvider()
+
+        def make_gateway() -> ProviderGateway:
+            return ProviderGateway(
+                provider,
+                settings,
+                CircuitBreaker(1, 30),
+                asyncio.Semaphore(2),
+                deadline_seconds=1,
+                breaker_store=store,
+                provider_mode="ollama",
+            )
+
+        with pytest.raises(ProviderFailure):
+            await make_gateway().generate(make_request(), "prompt")
+        with pytest.raises(ProviderFailure) as error:
+            await make_gateway().generate(make_request(), "prompt")
+        return provider, error.value
+
+    provider, error = asyncio.run(run())
+
+    assert provider.calls == 1
+    assert error.code == ErrorCode.PROVIDER_UNAVAILABLE
+    assert error.retry_after == 30
+
+
+def test_provider_gateway_semaphore_caps_concurrent_calls() -> None:
+    class ConcurrentProvider:
+        def __init__(self) -> None:
+            self.active = 0
+            self.maximum_active = 0
+
+        async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
+            del request, prompt
+            self.active += 1
+            self.maximum_active = max(self.maximum_active, self.active)
+            await asyncio.sleep(0.005)
+            self.active -= 1
+            return ProviderCompletion(
+                content="{}",
+                input_tokens=1,
+                output_tokens=1,
+                model="mock",
+                source="mock",
+                latency_ms=1,
+            )
+
+    async def run() -> ConcurrentProvider:
+        settings = Settings()
+        provider = ConcurrentProvider()
+        gateway = ProviderGateway(
+            provider,
+            settings,
+            CircuitBreaker(3, 10),
+            asyncio.Semaphore(1),
+            deadline_seconds=1,
+        )
+        await asyncio.gather(
+            *(
+                gateway.generate(make_request(), "prompt")
+                for _ in range(3)
+            )
+        )
+        return provider
+
+    provider = asyncio.run(run())
+
+    assert provider.maximum_active == 1
+
+
+def test_provider_gateway_does_not_retry_beyond_retry_after_cap() -> None:
+    class RateLimitedProvider:
+        calls = 0
+
+        async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
+            del request, prompt
+            self.calls += 1
+            raise ProviderFailure(ErrorCode.RATE_LIMITED, retry_after=7)
+
+    async def run() -> tuple[RateLimitedProvider, ProviderFailure]:
+        settings = Settings(
+            provider_max_retries=2,
+            provider_retry_max_delay_seconds=2,
+        )
+        provider = RateLimitedProvider()
+        gateway = ProviderGateway(
+            provider,
+            settings,
+            CircuitBreaker(3, 10),
+            asyncio.Semaphore(1),
+            deadline_seconds=1,
+        )
+        with pytest.raises(ProviderFailure) as error:
+            await gateway.generate(make_request(), "prompt")
+        return provider, error.value
+
+    provider, error = asyncio.run(run())
+
+    assert provider.calls == 1
+    assert error.code == ErrorCode.RATE_LIMITED
+    assert error.retry_after == 7
 
 
 def test_live_provider_requires_configuration_at_startup() -> None:

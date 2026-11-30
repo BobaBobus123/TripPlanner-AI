@@ -1,0 +1,28 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      APP_ENV: development
+      PROVIDER: mock
+      STORAGE_BACKEND: sqlite
+      SQLITE_PATH: /data/tripplanner.sqlite3
+      APP_LOG_PATH: /data/logs/app.jsonl
+      AI_ENABLED: "true"
+    volumes:
+      - tripplanner-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    init: true
+
+volumes:
+  tripplanner-data:

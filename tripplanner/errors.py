@@ -10,6 +10,7 @@ class ErrorCode(StrEnum):
     UNAUTHORIZED = "unauthorized"
     EMAIL_NOT_VERIFIED = "email_not_verified"
     INVALID_VERIFICATION_TOKEN = "invalid_verification_token"
+    INVALID_PASSWORD_RESET_TOKEN = "invalid_password_reset_token"
     EMAIL_DELIVERY_FAILED = "email_delivery_failed"
     LOCATION_SEARCH_UNAVAILABLE = "location_search_unavailable"
     MAPS_NOT_CONFIGURED = "maps_not_configured"
@@ -22,6 +23,7 @@ class ErrorCode(StrEnum):
     INVALID_OUTPUT = "invalid_output"
     DAILY_BUDGET_EXCEEDED = "daily_budget_exceeded"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
+    PLAN_VERSION_CONFLICT = "plan_version_conflict"
     INTERNAL = "internal"
 
 
@@ -36,6 +38,11 @@ ERROR_CATALOG: dict[ErrorCode, tuple[int, str, bool]] = {
     ErrorCode.INVALID_VERIFICATION_TOKEN: (
         400,
         "Посилання недійсне або застаріло. Запросіть новий лист.",
+        False,
+    ),
+    ErrorCode.INVALID_PASSWORD_RESET_TOKEN: (
+        400,
+        "Посилання для відновлення пароля недійсне або застаріло. Запросіть нове.",
         False,
     ),
     ErrorCode.EMAIL_DELIVERY_FAILED: (
@@ -76,6 +83,11 @@ ERROR_CATALOG: dict[ErrorCode, tuple[int, str, bool]] = {
     ErrorCode.IDEMPOTENCY_CONFLICT: (
         409,
         "Ключ ідемпотентності вже використано з іншими даними.",
+        False,
+    ),
+    ErrorCode.PLAN_VERSION_CONFLICT: (
+        409,
+        "План уже змінено. Оновіть сторінку та повторіть редагування.",
         False,
     ),
     ErrorCode.INTERNAL: (500, "Сталася неочікувана помилка.", False),

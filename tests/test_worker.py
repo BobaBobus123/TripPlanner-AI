@@ -11,7 +11,8 @@ class TrackingOrchestrator:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def create(self, request, on_stage=None) -> PlanResponse:
+    async def create(self, request, on_stage=None, *, owner_id=None) -> PlanResponse:
+        del owner_id
         self.calls += 1
         if on_stage is not None:
             await on_stage("generating", "Створюємо маршрут.")
@@ -74,3 +75,38 @@ def test_worker_uses_provider_mode_saved_with_the_queued_job() -> None:
     assert mock_calls == 0
     assert live_calls == 1
     assert status == "completed"
+
+
+def test_worker_respects_ai_kill_switch_for_previously_queued_jobs() -> None:
+    async def scenario() -> tuple[int, str, str | None]:
+        store = MemoryTripPlannerStore()
+        user = await store.register_user("disabled@example.com", "password-hash")
+        assert user is not None
+        payload = {
+            "destination": "Львів",
+            "start_date": "2027-05-10",
+            "end_date": "2027-05-10",
+            "currency": "UAH",
+            "budget": "1000",
+            "traveler_count": 1,
+            "interests": [],
+            "constraints": [],
+            "weather_required": False,
+            "_provider_mode": "mock",
+        }
+        await store.enqueue_job(user["id"], payload, "one", "one")
+        settings = Settings(ai_enabled=False)
+        orchestrator = TrackingOrchestrator()
+        worker = JobWorker(store, orchestrator, settings)
+        job = await store.claim_job("worker", 30)
+        assert job is not None
+        await worker.process(job)
+        saved = await store.get_job(job["id"], user["id"])
+        assert saved is not None
+        return orchestrator.calls, saved["status"], saved["error_code"]
+
+    calls, status, error_code = asyncio.run(scenario())
+
+    assert calls == 0
+    assert status == "failed"
+    assert error_code == "provider_unavailable"

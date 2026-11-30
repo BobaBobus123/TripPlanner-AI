@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.git
+.history
+.venv
+.venv*/
+venv
+node_modules
+data
+logs
+recordings
+eval/runs
+tests
+__pycache__
+.pytest_cache
+.coverage

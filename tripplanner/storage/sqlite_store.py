@@ -1,12 +1,20 @@
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from threading import RLock
 from typing import Any
 from uuid import uuid4
 
 from tripplanner.errors import ErrorCode, TripPlannerError
+from tripplanner.storage.circuit import (
+    acquire_circuit_probe,
+    circuit_snapshot,
+    record_circuit_failure,
+    record_circuit_success,
+    release_circuit_probe,
+)
 
 TERMINAL_JOB_STATUSES = {"completed", "failed", "cancelled", "interrupted"}
 
@@ -30,6 +38,14 @@ CREATE TABLE IF NOT EXISTS email_verification_tokens (
 );
 CREATE INDEX IF NOT EXISTS email_verification_tokens_expires_idx
     ON email_verification_tokens (expires_at);
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS password_reset_tokens_expires_idx
+    ON password_reset_tokens (expires_at);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -50,6 +66,25 @@ CREATE TABLE IF NOT EXISTS app_settings (
     setting_value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ai_daily_budgets (
+    usage_date TEXT PRIMARY KEY,
+    reserved_amount TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_circuit_breakers (
+    provider_mode TEXT PRIMARY KEY,
+    state TEXT NOT NULL CHECK (state IN ('closed', 'open', 'half_open')),
+    failure_count INTEGER NOT NULL,
+    opened_at TEXT,
+    probe_lease_until TEXT
+);
+CREATE TABLE IF NOT EXISTS plan_cache (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cache_key TEXT NOT NULL,
+    draft_json TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (owner_id, cache_key)
+);
+CREATE INDEX IF NOT EXISTS plan_cache_expires_idx ON plan_cache (expires_at);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -90,6 +125,16 @@ CREATE TABLE IF NOT EXISTS plans (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS plans_user_created_idx ON plans (user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS plan_revisions (
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    plan_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, version)
+);
+INSERT OR IGNORE INTO plan_revisions (job_id, user_id, version, plan_json, created_at)
+    SELECT job_id, user_id, version, plan_json, created_at FROM plans;
 """
 
 
@@ -221,10 +266,22 @@ class SQLiteTripPlannerStore:
                 return None
             return {**dict(row), "email_verified": bool(row["email_verified"])}
 
+    async def delete_user(self, user_id: str) -> bool:
+        with self._lock, self._transaction():
+            cursor = self._connection.execute(
+                "DELETE FROM users WHERE id = ?",
+                (user_id,),
+            )
+            return cursor.rowcount > 0
+
     async def create_email_verification(
         self, user_id: str, token_hash: str, expires_at: datetime
     ) -> None:
         with self._lock, self._transaction():
+            self._connection.execute(
+                "DELETE FROM password_reset_tokens WHERE expires_at <= ?",
+                (_to_iso(_utc_now()),),
+            )
             self._connection.execute(
                 "DELETE FROM email_verification_tokens WHERE user_id = ?", (user_id,)
             )
@@ -266,6 +323,55 @@ class SQLiteTripPlannerStore:
                 "email": user["email"],
                 "email_verified": bool(user["email_verified"]),
             }
+
+    async def create_password_reset_token(
+        self, user_id: str, token_hash: str, expires_at: datetime
+    ) -> None:
+        with self._lock, self._transaction():
+            self._connection.execute(
+                "DELETE FROM password_reset_tokens WHERE user_id = ?", (user_id,)
+            )
+            self._connection.execute(
+                """
+                INSERT INTO password_reset_tokens
+                    (token_hash, user_id, expires_at, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (token_hash, user_id, _to_iso(expires_at), _to_iso(_utc_now())),
+            )
+
+    async def consume_password_reset_token(
+        self, token_hash: str, new_password_hash: str
+    ) -> bool:
+        with self._lock, self._transaction():
+            self._connection.execute(
+                "DELETE FROM password_reset_tokens WHERE expires_at <= ?",
+                (_to_iso(_utc_now()),),
+            )
+            row = self._connection.execute(
+                """
+                DELETE FROM password_reset_tokens
+                WHERE token_hash = ? AND expires_at > ?
+                RETURNING user_id
+                """,
+                (token_hash, _to_iso(_utc_now())),
+            ).fetchone()
+            if row is None:
+                return False
+            user_id = row["user_id"]
+            user = self._connection.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ? RETURNING id",
+                (new_password_hash, user_id),
+            ).fetchone()
+            if user is None:
+                return False
+            self._connection.execute(
+                "DELETE FROM password_reset_tokens WHERE user_id = ?", (user_id,)
+            )
+            self._connection.execute(
+                "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+            )
+            return True
 
     async def record_login_attempt(
         self, attempt_key: str, window_seconds: int, maximum: int
@@ -309,6 +415,184 @@ class SQLiteTripPlannerStore:
                     (started, attempts, attempt_key),
                 )
             return attempts <= maximum
+
+    async def reserve_ai_budget(
+        self, usage_date: date, amount: Decimal, maximum: Decimal
+    ) -> bool:
+        with self._lock, self._transaction():
+            row = self._connection.execute(
+                """
+                SELECT reserved_amount FROM ai_daily_budgets
+                WHERE usage_date = ?
+                """,
+                (usage_date.isoformat(),),
+            ).fetchone()
+            reserved = Decimal(row["reserved_amount"]) if row else Decimal("0")
+            if reserved + amount > maximum:
+                return False
+            self._connection.execute(
+                """
+                INSERT INTO ai_daily_budgets (usage_date, reserved_amount)
+                VALUES (?, ?)
+                ON CONFLICT (usage_date) DO UPDATE SET
+                    reserved_amount = excluded.reserved_amount
+                """,
+                (usage_date.isoformat(), str(reserved + amount)),
+            )
+            return True
+
+    def _provider_circuit_record(self, provider_mode: str) -> dict[str, Any]:
+        row = self._connection.execute(
+            """
+            SELECT state, failure_count, opened_at, probe_lease_until
+            FROM provider_circuit_breakers WHERE provider_mode = ?
+            """,
+            (provider_mode,),
+        ).fetchone()
+        if row is None:
+            return {
+                "state": "closed",
+                "failure_count": 0,
+                "opened_at": None,
+                "probe_lease_until": None,
+            }
+        return {
+            "state": row["state"],
+            "failure_count": row["failure_count"],
+            "opened_at": _from_iso(row["opened_at"]),
+            "probe_lease_until": _from_iso(row["probe_lease_until"]),
+        }
+
+    def _save_provider_circuit_record(
+        self, provider_mode: str, record: dict[str, Any]
+    ) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO provider_circuit_breakers (
+                provider_mode, state, failure_count, opened_at, probe_lease_until
+            )
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (provider_mode) DO UPDATE SET
+                state = excluded.state,
+                failure_count = excluded.failure_count,
+                opened_at = excluded.opened_at,
+                probe_lease_until = excluded.probe_lease_until
+            """,
+            (
+                provider_mode,
+                record["state"],
+                record["failure_count"],
+                _to_iso(record["opened_at"]) if record["opened_at"] else None,
+                _to_iso(record["probe_lease_until"])
+                if record["probe_lease_until"]
+                else None,
+            ),
+        )
+
+    async def acquire_provider_circuit(
+        self,
+        provider_mode: str,
+        *,
+        recovery_seconds: float,
+        lease_seconds: float,
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        with self._lock, self._transaction():
+            record = self._provider_circuit_record(provider_mode)
+            allowed = acquire_circuit_probe(
+                record,
+                now=now,
+                recovery_seconds=recovery_seconds,
+                lease_seconds=lease_seconds,
+            )
+            self._save_provider_circuit_record(provider_mode, record)
+            return {
+                "allowed": allowed,
+                **circuit_snapshot(
+                    record, now=now, recovery_seconds=recovery_seconds
+                ),
+            }
+
+    async def record_provider_circuit_success(self, provider_mode: str) -> None:
+        with self._lock, self._transaction():
+            record = self._provider_circuit_record(provider_mode)
+            record_circuit_success(record)
+            self._save_provider_circuit_record(provider_mode, record)
+
+    async def record_provider_circuit_failure(
+        self, provider_mode: str, *, failure_threshold: int
+    ) -> None:
+        now = _utc_now()
+        with self._lock, self._transaction():
+            record = self._provider_circuit_record(provider_mode)
+            record_circuit_failure(
+                record, now=now, failure_threshold=failure_threshold
+            )
+            self._save_provider_circuit_record(provider_mode, record)
+
+    async def release_provider_circuit_probe(self, provider_mode: str) -> None:
+        with self._lock, self._transaction():
+            record = self._provider_circuit_record(provider_mode)
+            release_circuit_probe(record)
+            self._save_provider_circuit_record(provider_mode, record)
+
+    async def get_provider_circuit_snapshot(
+        self, provider_mode: str, *, recovery_seconds: float
+    ) -> dict[str, Any]:
+        with self._lock:
+            record = self._provider_circuit_record(provider_mode)
+            return circuit_snapshot(
+                record, now=_utc_now(), recovery_seconds=recovery_seconds
+            )
+
+    async def get_plan_cache(
+        self, owner_id: str, cache_key: str
+    ) -> dict[str, Any] | None:
+        now = _utc_now()
+        with self._lock, self._transaction():
+            self._connection.execute(
+                "DELETE FROM plan_cache WHERE expires_at <= ?",
+                (_to_iso(now),),
+            )
+            row = self._connection.execute(
+                """
+                SELECT draft_json FROM plan_cache
+                WHERE owner_id = ? AND cache_key = ? AND expires_at > ?
+                """,
+                (owner_id, cache_key, _to_iso(now)),
+            ).fetchone()
+            return _decode_json(row["draft_json"]) if row else None
+
+    async def set_plan_cache(
+        self,
+        owner_id: str,
+        cache_key: str,
+        draft: dict[str, Any],
+        expires_at: datetime,
+    ) -> None:
+        with self._lock, self._transaction():
+            self._connection.execute(
+                """
+                INSERT INTO plan_cache (owner_id, cache_key, draft_json, expires_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (owner_id, cache_key) DO UPDATE SET
+                    draft_json = excluded.draft_json,
+                    expires_at = excluded.expires_at
+                """,
+                (
+                    owner_id,
+                    cache_key,
+                    json.dumps(draft, separators=(",", ":"), ensure_ascii=False),
+                    _to_iso(expires_at),
+                ),
+            )
+
+    async def delete_plan_cache(self, owner_id: str, cache_key: str) -> None:
+        with self._lock, self._transaction():
+            self._connection.execute(
+                "DELETE FROM plan_cache WHERE owner_id = ? AND cache_key = ?",
+                (owner_id, cache_key),
+            )
 
     async def clear_login_attempts(self, attempt_key: str) -> None:
         with self._lock, self._transaction():
@@ -393,6 +677,16 @@ class SQLiteTripPlannerStore:
             )
             self._append_event(job_id, "queued", _INITIAL_JOB_MESSAGE)
             return self._job_with_plan(job_id), True
+
+    async def has_job_for_idempotency_key(self, user_id: str, key: str) -> bool:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT 1 FROM jobs WHERE user_id = ? AND idempotency_key = ?
+                """,
+                (user_id, key),
+            ).fetchone()
+            return row is not None
 
     async def get_job(self, job_id: str, user_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -542,6 +836,15 @@ class SQLiteTripPlannerStore:
                     _to_iso(_utc_now()),
                 ),
             )
+            self._connection.execute(
+                """
+                INSERT OR IGNORE INTO plan_revisions
+                    (job_id, user_id, version, plan_json, created_at)
+                SELECT job_id, user_id, version, plan_json, created_at
+                FROM plans WHERE job_id = ?
+                """,
+                (job_id,),
+            )
             message = "План готовий."
             self._connection.execute(
                 """
@@ -551,6 +854,72 @@ class SQLiteTripPlannerStore:
                 (message, _to_iso(_utc_now()), job_id),
             )
             self._append_event(job_id, "completed", message)
+
+    async def update_plan(
+        self,
+        job_id: str,
+        user_id: str,
+        expected_version: int,
+        plan: dict[str, Any],
+    ) -> dict[str, Any]:
+        with self._lock, self._transaction():
+            row = self._connection.execute(
+                """
+                SELECT p.version FROM plans p
+                JOIN jobs j ON j.id = p.job_id
+                WHERE p.job_id = ? AND p.user_id = ? AND j.status = 'completed'
+                """,
+                (job_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise TripPlannerError(ErrorCode.NOT_FOUND)
+            if row["version"] != expected_version:
+                raise TripPlannerError(ErrorCode.PLAN_VERSION_CONFLICT)
+            version = expected_version + 1
+            updated_plan = {**plan, "version": version}
+            created_at = _to_iso(_utc_now())
+            serialized_plan = json.dumps(
+                updated_plan, separators=(",", ":"), ensure_ascii=False
+            )
+            self._connection.execute(
+                "UPDATE plans SET version = ?, plan_json = ? WHERE job_id = ?",
+                (version, serialized_plan, job_id),
+            )
+            self._connection.execute(
+                """
+                INSERT INTO plan_revisions
+                    (job_id, user_id, version, plan_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (job_id, user_id, version, serialized_plan, created_at),
+            )
+            return updated_plan
+
+    async def list_plan_revisions(
+        self, job_id: str, user_id: str
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            owner = self._connection.execute(
+                "SELECT 1 FROM plans WHERE job_id = ? AND user_id = ?",
+                (job_id, user_id),
+            ).fetchone()
+            if owner is None:
+                raise TripPlannerError(ErrorCode.NOT_FOUND)
+            rows = self._connection.execute(
+                """
+                SELECT version, created_at, plan_json FROM plan_revisions
+                WHERE job_id = ? AND user_id = ? ORDER BY version
+                """,
+                (job_id, user_id),
+            ).fetchall()
+        return [
+            {
+                "version": row["version"],
+                "created_at": _from_iso(row["created_at"]),
+                "plan_json": _decode_json(row["plan_json"]),
+            }
+            for row in rows
+        ]
 
     async def request_cancel(self, job_id: str, user_id: str) -> dict[str, Any] | None:
         with self._lock, self._transaction():

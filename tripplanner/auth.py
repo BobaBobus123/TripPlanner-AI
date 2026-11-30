@@ -50,6 +50,38 @@ class AuthService:
     async def verify_email(self, token: str) -> dict[str, Any] | None:
         return await self._store.verify_email_token(hash_token(token))
 
+    async def issue_password_reset(self, user_id: str) -> str:
+        token = secrets.token_urlsafe(32)
+        expires_at = datetime.now(timezone.utc) + timedelta(
+            minutes=self._settings.password_reset_ttl_minutes
+        )
+        await self._store.create_password_reset_token(
+            user_id,
+            hash_token(token),
+            expires_at,
+        )
+        return token
+
+    async def reset_password(self, token: str, new_password: str) -> None:
+        updated = await self._store.consume_password_reset_token(
+            hash_token(token),
+            password_hash.hash(new_password),
+        )
+        if not updated:
+            raise TripPlannerError(ErrorCode.INVALID_PASSWORD_RESET_TOKEN)
+
+    async def delete_account(self, user_id: str, password: str) -> None:
+        user = await self._store.get_user_by_id(user_id)
+        credentials = (
+            await self._store.get_user_by_email(user["email"]) if user else None
+        )
+        stored_hash = credentials["password_hash"] if credentials else DUMMY_PASSWORD_HASH
+        valid_password = password_hash.verify(password, stored_hash)
+        if not user or not credentials or not valid_password:
+            raise TripPlannerError(ErrorCode.UNAUTHORIZED)
+        if not await self._store.delete_user(user_id):
+            raise TripPlannerError(ErrorCode.UNAUTHORIZED)
+
     async def login(
         self, email: str, password: str, attempt_key: str
     ) -> tuple[dict[str, Any], str, str]:

@@ -1,8 +1,10 @@
+import asyncio
+import hashlib
 import json
 import logging
 import math
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import perf_counter
 from typing import Literal
 from uuid import uuid4
@@ -10,7 +12,9 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from tripplanner.ai.budget import DailyBudget
+from tripplanner.ai.circuit_breaker import CircuitBreaker
 from tripplanner.ai.context import ContextBuilder
+from tripplanner.ai.gateway import ProviderGateway
 from tripplanner.ai.prompt import PROMPT_VERSION, PromptRenderer
 from tripplanner.ai.validation import validate_plan_draft
 from tripplanner.config import Settings
@@ -18,6 +22,7 @@ from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
 from tripplanner.models import LiveTravelInfo, PlanDraft, PlanRequest, PlanResponse
 from tripplanner.providers.base import PlanProvider
 from tripplanner.services.live_travel import LiveTravelService
+from tripplanner.storage.store import TripPlannerStore
 
 logger = logging.getLogger("tripplanner.ai")
 
@@ -32,6 +37,10 @@ class PlanOrchestrator:
         prompt_renderer: PromptRenderer | None = None,
         live_travel_service: LiveTravelService | None = None,
         fallback_provider: PlanProvider | None = None,
+        provider_gateway: ProviderGateway | None = None,
+        overall_deadline_seconds: float | None = None,
+        cache_store: TripPlannerStore | None = None,
+        provider_fingerprint: str | None = None,
     ) -> None:
         self._provider = provider
         self._settings = settings
@@ -40,26 +49,82 @@ class PlanOrchestrator:
         self._prompt_renderer = prompt_renderer or PromptRenderer()
         self._live_travel_service = live_travel_service or LiveTravelService()
         self._fallback_provider = fallback_provider
+        self._cache_store = cache_store
+        self._provider_fingerprint = provider_fingerprint or settings.provider
+        self._overall_deadline_seconds = overall_deadline_seconds or (
+            settings.ollama_overall_deadline_seconds
+            if settings.provider == "ollama"
+            else settings.overall_deadline_seconds
+        )
+        self._provider_gateway = provider_gateway or ProviderGateway(
+            provider,
+            settings,
+            CircuitBreaker(
+                settings.circuit_breaker_failure_threshold,
+                settings.circuit_breaker_recovery_seconds,
+            ),
+            asyncio.Semaphore(settings.max_concurrent_ai_requests),
+            deadline_seconds=self._overall_deadline_seconds,
+        )
 
     async def create(
         self,
         request: PlanRequest,
         on_stage: Callable[[str, str], Awaitable[None]] | None = None,
+        *,
+        owner_id: str | None = None,
     ) -> PlanResponse:
         started = perf_counter()
+        request_deadline = (
+            asyncio.get_running_loop().time() + self._overall_deadline_seconds
+        )
         live_info = await self._live_travel_service.collect(request)
         live_info_data = live_info.model_dump(mode="json") if live_info else None
         context = self._context_builder.build(request, live_info_data)
+        cache_key = (
+            self._cache_key(owner_id, context.context_hash)
+            if owner_id is not None and self._cache_store is not None
+            else None
+        )
+        if cache_key is not None and self._cache_store is not None:
+            cached_data = await self._cache_store.get_plan_cache(owner_id, cache_key)
+            if cached_data is not None:
+                try:
+                    cached_draft = PlanDraft.model_validate(cached_data)
+                    validate_plan_draft(cached_draft, request)
+                except (ValidationError, TripPlannerError) as exc:
+                    await self._cache_store.delete_plan_cache(owner_id, cache_key)
+                    logger.warning(
+                        "Invalid cached plan discarded",
+                        extra={
+                            "cache_key": cache_key,
+                            "error_code": (
+                                exc.code.value
+                                if isinstance(exc, TripPlannerError)
+                                else "schema_validation_failed"
+                            ),
+                        },
+                    )
+                else:
+                    if on_stage is not None:
+                        await on_stage("validating", "Знайдено перевірений план у кеші.")
+                    return self._build_response(
+                        request, cached_draft, live_info, "cache"
+                    )
         feedback = ""
 
         for attempt in range(2):
             prompt = self._prompt_renderer.render(context, feedback)
             estimated_input_tokens = max(1, math.ceil(len(prompt) / 4))
-            self._budget.reserve(estimated_input_tokens, self._settings.max_output_tokens)
+            await self._budget.reserve_async(
+                estimated_input_tokens, self._settings.max_output_tokens
+            )
             try:
                 if on_stage is not None:
                     await on_stage("generating", "Створюємо маршрут за вашими побажаннями.")
-                completion = await self._provider.generate(request, prompt)
+                completion = await self._provider_gateway.generate(
+                    request, prompt, deadline=request_deadline
+                )
                 if on_stage is not None:
                     await on_stage("validating", "Перевіряємо дати, структуру та логіку плану.")
                 draft = PlanDraft.model_validate_json(completion.content)
@@ -69,6 +134,7 @@ class PlanOrchestrator:
                     ErrorCode.INVALID_OUTPUT,
                     ErrorCode.PROVIDER_TIMEOUT,
                     ErrorCode.PROVIDER_UNAVAILABLE,
+                    ErrorCode.RATE_LIMITED,
                 }:
                     return await self._create_fallback(
                         request, live_info, on_stage, exc.code.value
@@ -121,11 +187,41 @@ class PlanOrchestrator:
                     "context_hash": context.context_hash,
                 },
             )
-            return self._build_response(
-                request, draft, live_info, completion.source
-            )
+            plan = self._build_response(request, draft, live_info, completion.source)
+            if cache_key is not None and owner_id is not None and self._cache_store is not None:
+                await self._cache_store.set_plan_cache(
+                    owner_id,
+                    cache_key,
+                    draft.model_dump(mode="json", exclude={"live_info"}),
+                    datetime.now(timezone.utc)
+                    + timedelta(seconds=self._settings.plan_cache_ttl_seconds),
+                )
+            return plan
 
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+
+    def _cache_key(self, owner_id: str, context_hash: str) -> str:
+        schema_hash = hashlib.sha256(
+            json.dumps(
+                PlanDraft.model_json_schema(),
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        payload = {
+            "owner_id": owner_id,
+            "context_hash": context_hash,
+            "provider": self._provider_fingerprint,
+            "prompt_version": PROMPT_VERSION,
+            "schema_hash": schema_hash,
+            "max_context_tokens": self._settings.max_context_tokens,
+            "max_output_tokens": self._settings.max_output_tokens,
+            "temperature": 0.2,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
 
     async def _create_fallback(
         self,
@@ -159,12 +255,11 @@ class PlanOrchestrator:
         live_info: LiveTravelInfo | None,
         source: Literal["main", "fallback", "cache", "mock", "ollama", "recorded"],
     ) -> PlanResponse:
-        if live_info:
-            draft.live_info = live_info
-            if live_info.weather:
-                draft.missing_data = [
-                    item for item in draft.missing_data if item != "live_weather"
-                ]
+        draft.live_info = live_info
+        if live_info and live_info.weather:
+            draft.missing_data = [
+                item for item in draft.missing_data if item != "live_weather"
+            ]
         return PlanResponse(
             id=str(uuid4()),
             destination=request.destination,

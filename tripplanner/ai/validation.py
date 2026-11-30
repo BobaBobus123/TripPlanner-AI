@@ -9,6 +9,7 @@ REQUIRED_MISSING_DATA = {
     "current_prices",
     "opening_hours",
 }
+ALLOWED_MISSING_DATA = REQUIRED_MISSING_DATA | {"budget_estimates"}
 
 
 def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
@@ -34,7 +35,11 @@ def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
             raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
         seen_day_plans.add(day_plan)
 
-    if not REQUIRED_MISSING_DATA.issubset(draft.missing_data):
+    if (
+        not REQUIRED_MISSING_DATA.issubset(draft.missing_data)
+        or len(draft.missing_data) != len(set(draft.missing_data))
+        or not set(draft.missing_data).issubset(ALLOWED_MISSING_DATA)
+    ):
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
 
     costs = [day.estimated_cost for day in draft.days]
@@ -44,7 +49,7 @@ def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
         if "budget_estimates" not in draft.missing_data:
             raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
         return
-    if any(cost is None for cost in costs):
+    if any(cost is None for cost in costs) or "budget_estimates" in draft.missing_data:
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
     total_cost = sum((cost for cost in costs if cost is not None), Decimal("0"))
     if total_cost > request.budget:

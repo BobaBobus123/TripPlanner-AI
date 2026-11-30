@@ -1,5 +1,6 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -39,6 +40,86 @@ def test_initialize_is_repeatable_and_users_and_sessions_survive_reopening(tmp_p
     assert persisted_session["expires_at"].tzinfo == timezone.utc
 
 
+def test_delete_user_cascades_through_jobs_plans_revisions_tokens_and_cache(tmp_path) -> None:
+    async def run():
+        store = SQLiteTripPlannerStore(tmp_path / "delete-account.sqlite3")
+        await store.initialize()
+        owner = await store.register_user("owner@example.com", "owner-hash")
+        other = await store.register_user("other@example.com", "other-hash")
+        expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+        await store.create_session("owner-session", owner["id"], "csrf", expires_at)
+        await store.create_email_verification(owner["id"], "email-token", expires_at)
+        await store.create_password_reset_token(owner["id"], "reset-token", expires_at)
+        owner_job, _ = await store.enqueue_job(
+            owner["id"], {}, "owner-fingerprint", "owner-key"
+        )
+        other_job, _ = await store.enqueue_job(
+            other["id"], {}, "other-fingerprint", "other-key"
+        )
+        await store.save_plan(
+            owner_job["id"],
+            owner["id"],
+            {"id": "owner-plan", "version": 1, "days": []},
+        )
+        await store.set_plan_cache(
+            owner["id"],
+            "owner-cache",
+            {"days": []},
+            expires_at,
+        )
+
+        deleted = await store.delete_user(owner["id"])
+        owner_user = await store.get_user_by_id(owner["id"])
+        other_user = await store.get_user_by_id(other["id"])
+        other_jobs = await store.list_jobs(other["id"])
+        remaining_counts = {
+            "sessions": store._connection.execute(
+                "SELECT count(*) FROM sessions WHERE user_id = ?", (owner["id"],)
+            ).fetchone()[0],
+            "email_verification_tokens": store._connection.execute(
+                "SELECT count(*) FROM email_verification_tokens WHERE user_id = ?",
+                (owner["id"],),
+            ).fetchone()[0],
+            "password_reset_tokens": store._connection.execute(
+                "SELECT count(*) FROM password_reset_tokens WHERE user_id = ?",
+                (owner["id"],),
+            ).fetchone()[0],
+            "plan_cache": store._connection.execute(
+                "SELECT count(*) FROM plan_cache WHERE owner_id = ?", (owner["id"],)
+            ).fetchone()[0],
+            "jobs": store._connection.execute(
+                "SELECT count(*) FROM jobs WHERE user_id = ?", (owner["id"],)
+            ).fetchone()[0],
+            "job_events": store._connection.execute(
+                "SELECT count(*) FROM job_events WHERE job_id = ?", (owner_job["id"],)
+            ).fetchone()[0],
+            "plans": store._connection.execute(
+                "SELECT count(*) FROM plans WHERE user_id = ?", (owner["id"],)
+            ).fetchone()[0],
+            "plan_revisions": store._connection.execute(
+                "SELECT count(*) FROM plan_revisions WHERE user_id = ?",
+                (owner["id"],),
+            ).fetchone()[0],
+        }
+        await store.close()
+        return deleted, owner_user, other_user, other_job, other_jobs, remaining_counts
+
+    (
+        deleted,
+        owner_user,
+        other_user,
+        other_job,
+        other_jobs,
+        remaining_counts,
+    ) = asyncio.run(run())
+
+    assert deleted is True
+    assert owner_user is None
+    assert other_user is not None
+    assert [job["id"] for job in other_jobs] == [other_job["id"]]
+    assert set(remaining_counts.values()) == {0}
+
+
 def test_constructor_defers_schema_creation_and_initialize_can_repeat(tmp_path) -> None:
     async def run():
         database_path = tmp_path / "deferred.sqlite3"
@@ -57,6 +138,120 @@ def test_constructor_defers_schema_creation_and_initialize_can_repeat(tmp_path) 
     before, after = asyncio.run(run())
     assert before is None
     assert after is not None
+
+
+def test_ai_daily_budget_is_atomic_and_persists(tmp_path) -> None:
+    async def reserve() -> tuple[bool, bool, bool]:
+        path = tmp_path / "ai-budget.sqlite3"
+        store = SQLiteTripPlannerStore(path)
+        await store.initialize()
+        today = date(2026, 11, 30)
+        first = await store.reserve_ai_budget(
+            today, Decimal("0.70"), Decimal("1.00")
+        )
+        rejected = await store.reserve_ai_budget(
+            today, Decimal("0.40"), Decimal("1.00")
+        )
+        second = await store.reserve_ai_budget(
+            today, Decimal("0.30"), Decimal("1.00")
+        )
+        await store.close()
+        return first, rejected, second
+
+    first, rejected, second = asyncio.run(reserve())
+
+    assert first is True
+    assert rejected is False
+    assert second is True
+
+
+def test_circuit_breaker_state_and_probe_lease_are_shared_between_stores(tmp_path) -> None:
+    async def run() -> tuple[dict, dict, dict]:
+        database_path = tmp_path / "shared-breaker.sqlite3"
+        api_store = SQLiteTripPlannerStore(database_path)
+        worker_store = SQLiteTripPlannerStore(database_path)
+        await api_store.initialize()
+        await worker_store.initialize()
+
+        await api_store.acquire_provider_circuit(
+            "ollama", recovery_seconds=0.01, lease_seconds=30
+        )
+        await api_store.record_provider_circuit_failure(
+            "ollama", failure_threshold=1
+        )
+        blocked = await worker_store.acquire_provider_circuit(
+            "ollama", recovery_seconds=0.01, lease_seconds=30
+        )
+        await asyncio.sleep(0.02)
+        probe = await api_store.acquire_provider_circuit(
+            "ollama", recovery_seconds=0.01, lease_seconds=0.01
+        )
+        competing_probe = await worker_store.acquire_provider_circuit(
+            "ollama", recovery_seconds=0.01, lease_seconds=0.01
+        )
+        await asyncio.sleep(0.02)
+        recovered_probe = await worker_store.acquire_provider_circuit(
+            "ollama", recovery_seconds=0.01, lease_seconds=0.01
+        )
+        await worker_store.record_provider_circuit_success("ollama")
+        recovered = await worker_store.get_provider_circuit_snapshot(
+            "ollama", recovery_seconds=0.01
+        )
+
+        await api_store.close()
+        await worker_store.close()
+        return (
+            blocked,
+            {
+                "probe": probe,
+                "competing_probe": competing_probe,
+                "recovered_probe": recovered_probe,
+            },
+            recovered,
+        )
+
+    blocked, probes, recovered = asyncio.run(run())
+
+    assert blocked["allowed"] is False
+    assert blocked["state"] == "open"
+    assert probes["probe"]["allowed"] is True
+    assert probes["probe"]["state"] == "half_open"
+    assert probes["competing_probe"]["allowed"] is False
+    assert probes["recovered_probe"]["allowed"] is True
+    assert recovered == {
+        "state": "closed",
+        "failure_count": 0,
+        "retry_after_seconds": None,
+    }
+
+
+def test_plan_cache_is_owner_scoped_and_expires(tmp_path) -> None:
+    async def exercise() -> tuple[dict | None, dict | None]:
+        store = SQLiteTripPlannerStore(tmp_path / "cache.sqlite3")
+        await store.initialize()
+        owner = await store.register_user("cache-owner@example.com", "hash")
+        other = await store.register_user("other-owner@example.com", "hash")
+        assert owner is not None
+        assert other is not None
+        now = datetime.now(timezone.utc)
+        draft = {"days": [], "missing_data": ["live_weather"]}
+        await store.set_plan_cache(
+            owner["id"], "key", draft, now + timedelta(minutes=1)
+        )
+        await store.set_plan_cache(
+            owner["id"], "expired", draft, now - timedelta(seconds=1)
+        )
+        owner_cache = await store.get_plan_cache(owner["id"], "key")
+        other_cache = await store.get_plan_cache(other["id"], "key")
+        expired_cache = await store.get_plan_cache(owner["id"], "expired")
+        await store.close()
+        return owner_cache, other_cache, expired_cache
+
+    owner_cache, other_cache, expired_cache = asyncio.run(exercise())
+
+    assert owner_cache == {"days": [], "missing_data": ["live_weather"]}
+    assert other_cache is None
+    assert expired_cache is None
 
 
 def test_job_ownership_idempotency_events_and_plan_persist(tmp_path) -> None:
