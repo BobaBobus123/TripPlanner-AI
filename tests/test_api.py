@@ -45,9 +45,15 @@ def register(client: TestClient, email: str = "traveler@example.com") -> str:
 def test_health_does_not_call_provider() -> None:
     with TestClient(create_app(Settings(mock_failure_mode="timeout"))) as client:
         response = client.get("/health")
+        live_get = client.get("/health/live")
+        live_head = client.head("/health/live")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
     assert response.json()["checks"]["ai_mode"] == "demo"
+    assert live_get.status_code == 200
+    assert live_get.json() == {"status": "alive"}
+    assert live_head.status_code == 200
+    assert not live_head.content
 
 
 def test_compiled_stylesheet_is_served() -> None:

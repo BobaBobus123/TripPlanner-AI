@@ -317,7 +317,7 @@ def create_app(
             },
         }
 
-    @app.get("/health/live", include_in_schema=False)
+    @app.api_route("/health/live", methods=["GET", "HEAD"], include_in_schema=False)
     async def liveness():
         return {"status": "alive"}
 
