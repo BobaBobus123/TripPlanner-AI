@@ -1,7 +1,12 @@
 import asyncio
 from datetime import datetime, timezone
+from threading import Event
+
+import pytest
+from fastapi.testclient import TestClient
 
 from tripplanner.config import Settings
+from tripplanner.main import create_app
 from tripplanner.models import ItineraryDay, PlanResponse
 from tripplanner.storage.store import MemoryTripPlannerStore
 from tripplanner.worker import JobWorker
@@ -34,6 +39,50 @@ class TrackingOrchestrator:
             source="main",
             created_at=datetime.now(timezone.utc),
         )
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_postgres_worker_can_be_embedded_in_web_process(
+    enabled, monkeypatch, tmp_path
+) -> None:
+    started = Event()
+
+    class FakeDatabase:
+        async def open(self) -> None:
+            pass
+
+        async def close(self) -> None:
+            pass
+
+    async def skip_schema_initialization(_database) -> None:
+        pass
+
+    async def wait_for_shutdown(_worker) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        "tripplanner.main.PostgresDatabase",
+        lambda _settings: FakeDatabase(),
+    )
+    monkeypatch.setattr(
+        "tripplanner.main.initialize_schema",
+        skip_schema_initialization,
+    )
+    monkeypatch.setattr(JobWorker, "run", wait_for_shutdown)
+    settings = Settings(
+        app_env="test",
+        storage_backend="postgres",
+        database_url="postgresql://user:password@localhost/tripplanner",
+        run_worker_in_web=enabled,
+        app_log_path=tmp_path / "app.jsonl",
+    )
+
+    with TestClient(
+        create_app(settings, store=MemoryTripPlannerStore())
+    ) as client:
+        assert client.get("/health/live").status_code == 200
+        assert started.wait(timeout=1) is enabled
 
 
 def test_worker_uses_provider_mode_saved_with_the_queued_job() -> None:
