@@ -120,7 +120,10 @@ def create_app(
                 elif isinstance(repository, SQLiteTripPlannerStore):
                     await repository.initialize()
                 await repository.initialize_provider_mode(app_settings.provider)
-                if app_settings.storage_backend in {"memory", "sqlite"}:
+                if (
+                    app_settings.storage_backend in {"memory", "sqlite"}
+                    or app_settings.run_worker_in_web
+                ):
                     worker = JobWorker(
                         repository,
                         orchestrator,

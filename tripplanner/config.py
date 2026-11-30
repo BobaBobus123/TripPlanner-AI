@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(default=336, ge=1, le=2160)
     worker_poll_seconds: float = Field(default=1, gt=0, le=30)
     worker_lease_seconds: int = Field(default=90, ge=15, le=600)
+    run_worker_in_web: bool = False
     ai_enabled: bool = True
     ai_jobs_per_user_per_day: int = Field(default=10, ge=1, le=1000)
     max_concurrent_ai_requests: int = Field(default=2, ge=1, le=32)

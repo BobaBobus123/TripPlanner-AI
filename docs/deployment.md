@@ -37,6 +37,8 @@ APP_LOG_PATH=logs/app.jsonl
 
 Web запускає стандартну команду образу (`uvicorn tripplanner.main:app`); worker запускайте командою `python -m tripplanner.worker`. Платформа має передати web-сервісу `PORT`. Налаштуйте для нього readiness probe на `/health/ready`, liveness probe на `/health/live`, а після deploy виконайте реєстрацію, створення mock-плану та перевірте його після перезапуску обох процесів.
 
+Якщо тариф платформи не підтримує окремий worker, для демонстрації можна встановити `RUN_WORKER_IN_WEB=true` у єдиному Web Service. API-процес тоді сам обробляє PostgreSQL-чергу; окремий Background Worker у цьому режимі не потрібен. Це компроміс для однієї інстанції: Render Free може засинати чи перезапускатися, а незавершена задача може перерватися. Для стабільної обробки production використовуйте окремий постійний worker. Не додавайте команду worker замість Web Service Start Command — тоді HTTP-сайт не запуститься.
+
 Задайте `PROVIDER=mock` для безмережевої демонстрації, `PROVIDER=ollama` для приватного OpenAI-сумісного endpoint або `PROVIDER=openai_compat` разом із серверним ключем і поточними цінами. Секрети передавайте через secret manager, не додавайте `.env` до образу. `AI_ENABLED=false` зупиняє нові та ще не виконані AI-задачі.
 
 Ollama у хмарі не запускається автоматично разом із цим образом і не входить до його ресурсних вимог. Вага моделі може займати гігабайти; перевірте RAM, диск і cold-start бюджет хоста. `127.0.0.1` усередині web/worker контейнера означає сам контейнер, а не хост чи інший сервіс. Використовуйте приватну адресу, доступну з обох процесів, і ніколи не виставляйте порт `11434` відкрито в інтернет. Безкоштовні хостинги можуть не мати потрібної пам’яті чи постійного диска.
@@ -62,6 +64,8 @@ Neon безкоштовно зберігає базу, але не запуск�
 
 ## Brevo SMTP для листів
 
-Для транзакційних листів відновлення пароля відкрийте у Brevo **Settings → SMTP & API → SMTP**, скопіюйте SMTP login і створіть SMTP key. У `.env` задайте `EMAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_USERNAME=<SMTP login>`, `SMTP_PASSWORD=<SMTP key>`, `SMTP_STARTTLS=true`, `EMAIL_FROM=<підтверджений відправник>` і `PUBLIC_BASE_URL=https://<ваш-домен>`. Використовуйте SMTP key, а не API key; 587/2525 призначені для STARTTLS, а 465 — для TLS.
+Для транзакційних листів підтвердження адреси та відновлення пароля відкрийте у Brevo **Settings → SMTP & API → SMTP**, скопіюйте SMTP login і створіть SMTP key. Переконайтеся, що адресу відправника підтверджено в Brevo. Для Render Free задайте `EMAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`, `SMTP_USERNAME=<SMTP login>`, `SMTP_PASSWORD=<SMTP key>`, `SMTP_STARTTLS=true`, `EMAIL_FROM=TripPlanner AI <підтверджена-адреса>` і `PUBLIC_BASE_URL=https://<ваш-домен>`. Render Free може блокувати вихідні порти 465 і 587; Brevo підтримує 2525 із STARTTLS. Локально можна використовувати 587. Використовуйте саме SMTP key, а не API key.
+
+Додайте змінні в Render Web Service → **Environment** як окремі variables; `SMTP_PASSWORD` і `SMTP_USERNAME` не додавайте до Git. `PUBLIC_BASE_URL` має бути HTTPS-адресою вашого сайту на Render. Після збереження перезапустіть/deploy Web Service. SMTP потрібен web-сервісу, який надсилає листи; якщо окремо задаєте `EMAIL_BACKEND=smtp` у Worker, передайте йому весь набір SMTP-змінних теж.
 
 Brevo публічно рекламує безкоштовний рівень; ліміт до 300 листів/день потрібно звірити з поточними умовами й доступністю transactional SMTP у вашому кабінеті. Точний денний ліміт не відображається на статичній версії офіційної сторінки тарифів, тому він не є гарантованим для production. Перевірте також підтвердження sender/domain і доставку тестового листа до ввімкнення відновлення пароля.
