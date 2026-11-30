@@ -5,13 +5,16 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Header, Request, Response
+import httpx
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.orchestrator import PlanOrchestrator
@@ -24,6 +27,8 @@ from tripplanner.email import (
 )
 from tripplanner.errors import ErrorCode, TripPlannerError, error_response
 from tripplanner.models import (
+    DestinationSearchResponse,
+    GoogleMapsInfo,
     JobCreatedResponse,
     JobEnvelope,
     JobListResponse,
@@ -42,6 +47,8 @@ from tripplanner.storage.store import (
     TripPlannerStore,
 )
 from tripplanner.storage.sqlite_store import SQLiteTripPlannerStore
+from tripplanner.services.live_travel import LiveTravelService
+from tripplanner.services.google_maps import GoogleMapsService
 from tripplanner.ui import index_page
 from tripplanner.worker import JobWorker
 
@@ -115,14 +122,27 @@ def create_app(
         version="0.2.0",
         lifespan=lifespan,
     )
+    app.mount(
+        "/assets",
+        StaticFiles(directory=Path(__file__).parent / "static"),
+        name="assets",
+    )
     providers = {
         mode: create_provider(app_settings, mode)
-        for mode in ("mock", "openai_compat")
+        for mode in ("mock", "ollama", "openai_compat")
     }
     provider = providers[app_settings.provider]
     daily_budget = DailyBudget(app_settings)
+    live_travel_service = LiveTravelService()
+    google_maps_service = GoogleMapsService(app_settings.google_maps_api_key)
     orchestrators = {
-        mode: PlanOrchestrator(selected_provider, app_settings, daily_budget)
+        mode: PlanOrchestrator(
+            selected_provider,
+            app_settings,
+            daily_budget,
+            live_travel_service=live_travel_service,
+            fallback_provider=providers["mock"] if mode == "ollama" else None,
+        )
         for mode, selected_provider in providers.items()
     }
     orchestrator = orchestrators[app_settings.provider]
@@ -130,6 +150,8 @@ def create_app(
     app.state.provider = provider
     app.state.providers = providers
     app.state.plan_orchestrators = orchestrators
+    app.state.live_travel_service = live_travel_service
+    app.state.google_maps_service = google_maps_service
     app.state.database = database
     app.state.store = repository
     app.state.auth_service = AuthService(repository, app_settings)
@@ -208,9 +230,13 @@ def create_app(
             "checks": {
                 "storage": app_settings.storage_backend,
                 "provider": mode,
-                "ai_mode": "demo" if mode == "mock" else "live",
+                "ai_mode": (
+                    "demo" if mode == "mock" else "local" if mode == "ollama" else "live"
+                ),
                 "model": (
-                    app_settings.openai_compat_model
+                    app_settings.ollama_model
+                    if mode == "ollama"
+                    else app_settings.openai_compat_model
                     if mode == "openai_compat"
                     else None
                 ),
@@ -351,6 +377,8 @@ def create_app(
 
     def provider_settings(mode: str, user: dict[str, Any]) -> dict[str, Any]:
         available_modes = ["mock"]
+        if app_settings.ollama_available:
+            available_modes.append("ollama")
         if app_settings.openai_compat_available:
             available_modes.append("openai_compat")
         return {
@@ -359,8 +387,10 @@ def create_app(
             "is_admin": is_app_admin(user),
             "admin_configured": app_settings.app_admin_email is not None,
             "model": (
-                app_settings.openai_compat_model
-                if "openai_compat" in available_modes
+                app_settings.ollama_model
+                if mode == "ollama"
+                else app_settings.openai_compat_model
+                if mode == "openai_compat"
                 else None
             ),
         }
@@ -384,8 +414,35 @@ def create_app(
             and not app_settings.openai_compat_available
         ):
             raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
+        if payload.mode == "ollama" and not app_settings.ollama_available:
+            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
         await repository.set_provider_mode(payload.mode)
         return provider_settings(payload.mode, user)
+
+    @app.get(
+        "/api/v1/destinations/search",
+        response_model=DestinationSearchResponse,
+        summary="Знайти міста й регіони",
+    )
+    async def search_destinations(
+        request: Request,
+        q: str = Query(min_length=2, max_length=100),
+        user: dict[str, Any] = Depends(require_user),
+    ) -> DestinationSearchResponse:
+        query = q.strip()
+        if len(query) < 2:
+            raise TripPlannerError(ErrorCode.INVALID_REQUEST)
+        try:
+            suggestions = await request.app.state.live_travel_service.search_destinations(
+                query
+            )
+        except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+            logger.warning(
+                "Destination search failed",
+                extra={"error_type": type(exc).__name__},
+            )
+            raise TripPlannerError(ErrorCode.LOCATION_SEARCH_UNAVAILABLE) from exc
+        return DestinationSearchResponse(suggestions=suggestions)
 
     @app.post(
         "/api/v1/jobs",
@@ -407,6 +464,8 @@ def create_app(
             provider_mode == "openai_compat"
             and not app_settings.openai_compat_available
         ):
+            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
+        if provider_mode == "ollama" and not app_settings.ollama_available:
             raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
         normalized = payload.model_dump(mode="json")
         normalized["_provider_mode"] = provider_mode
@@ -445,6 +504,35 @@ def create_app(
         if job is None:
             raise TripPlannerError(ErrorCode.NOT_FOUND)
         return {"job": serialize_job(job)}
+
+    @app.get(
+        "/api/v1/jobs/{job_id}/google-maps",
+        response_model=GoogleMapsInfo,
+        summary="Знайти місця й піший маршрут",
+    )
+    async def get_google_maps_info(
+        job_id: UUID,
+        request: Request,
+        response: Response,
+        user: dict[str, Any] = Depends(require_user),
+    ) -> GoogleMapsInfo:
+        job = await repository.get_job(str(job_id), user["id"])
+        if job is None:
+            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        response.headers["Cache-Control"] = "no-store"
+        service: GoogleMapsService = request.app.state.google_maps_service
+        if not service.is_configured:
+            raise TripPlannerError(ErrorCode.MAPS_NOT_CONFIGURED)
+        try:
+            return await service.find_places_and_walking_route(
+                job["request_json"]["destination"]
+            )
+        except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError) as exc:
+            logger.warning(
+                "Google Maps lookup failed",
+                extra={"error_type": type(exc).__name__},
+            )
+            raise TripPlannerError(ErrorCode.MAPS_PROVIDER_UNAVAILABLE) from exc
 
     @app.post(
         "/api/v1/jobs/{job_id}/cancel",

@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 
 import pytest
 
@@ -61,3 +62,41 @@ def test_mock_plan_contains_distinct_actions_and_respects_user_interests() -> No
     assert len({activity.casefold() for activity in activities}) == 3
     assert "історія" in activities[1]
     assert "обмеження" in activities[1]
+
+
+def test_mock_plan_uses_selected_travel_and_lodging_preferences() -> None:
+    payload = request().model_copy(
+        update={"travel_style": "budget", "accommodation_type": "hostel"}
+    )
+    provider = MockProvider(Settings())
+
+    async def generate() -> PlanDraft:
+        completion = await provider.generate(payload)
+        return PlanDraft.model_validate_json(completion.content)
+
+    draft = asyncio.run(generate())
+
+    assert len(draft.days[0].activities) == 3
+    assert "недорогим" in draft.days[0].activities[1]
+    assert "хостел" in draft.days[0].activities[1]
+    assert "перевірте його наявність" in draft.days[0].activities[1]
+
+
+def test_mock_multiday_plan_varies_itinerary_for_every_requested_day() -> None:
+    payload = request().model_copy(
+        update={
+            "end_date": date(2027, 6, 9),
+            "interests": ["архітектура"],
+        }
+    )
+    provider = MockProvider(Settings())
+
+    async def generate() -> PlanDraft:
+        completion = await provider.generate(payload)
+        return PlanDraft.model_validate_json(completion.content)
+
+    draft = asyncio.run(generate())
+
+    assert len(draft.days) == 31
+    assert len({tuple(day.activities) for day in draft.days}) == 31
+    assert all(len(day.activities) == 3 for day in draft.days)

@@ -9,6 +9,31 @@ from tripplanner.errors import ErrorCode, ProviderFailure
 from tripplanner.models import ItineraryDay, PlanDraft, PlanRequest
 from tripplanner.providers.base import ProviderCompletion
 
+DAY_STARTS = (
+    "Для знайомства з напрямком «{destination}» пройдіться центральними кварталами й позначте цікаві місця на карті.",
+    "Оберіть район поза найжвавішим центром і дослідіть його вулиці, громадські простори та локальні заклади.",
+    "Складіть короткий маршрут між двома площами або пішохідними вулицями, перевіривши відстані на карті.",
+    "Порівняйте історичну й сучасну забудову міста під час прогулянки різними кварталами.",
+    "Знайдіть місцевий ринок або торгову вулицю та сплануйте прогулянку поруч, якщо такі місця доступні.",
+    "Оберіть парк, набережну чи іншу зелену зону поблизу та перевірте, як туди зручно дістатися.",
+    "Поверніться до району, який сподобався найбільше, або відкрийте іншу частину міста за актуальною картою.",
+)
+DAY_FOCUSES = (
+    "Виділіть час на тему «{interest}»: знайдіть пов’язаний із нею музей, галерею чи район і перевірте години роботи.",
+    "Пошукайте простір, де можна ближче познайомитися з темою «{interest}», та заздалегідь перевірте доступність.",
+    "Додайте до прогулянки коротку зупинку, пов’язану з темою «{interest}»; конкретне місце звірте з актуальними даними.",
+    "Порівняйте, як тема «{interest}» проявляється в різних районах, не плануючи неперевірені місця чи розклад.",
+    "Завершіть культурну частину дня активністю за темою «{interest}» і залиште час на дорогу та перерву.",
+)
+DAY_ENDINGS = (
+    "Завершіть день спокійною вечерею з місцевими стравами; перевірте меню, години роботи й відстань.",
+    "Залиште вечір вільним для відпочинку або короткої прогулянки неподалік від вашого помешкання.",
+    "Зробіть паузу в громадському просторі й скоригуйте наступний день відповідно до погоди та самопочуття.",
+    "Знайдіть місце для кави чи перекусу на своєму маршруті та перевірте, чи воно працює у потрібний час.",
+    "Підбийте підсумок дня, збережіть сподобані точки на карті та не перевантажуйте вечір переїздами.",
+    "Перед завершенням прогулянки перевірте дорогу назад і залиште запас часу на відпочинок.",
+)
+
 
 class MockProvider:
     def __init__(self, settings: Settings) -> None:
@@ -31,29 +56,56 @@ class MockProvider:
             except json.JSONDecodeError as exc:
                 raise ProviderFailure(ErrorCode.INVALID_OUTPUT) from exc
 
-        interest = request.interests[0] if request.interests else None
-        focus = (
-            f"приділіть час темі «{interest}» у відповідному міському просторі"
-            if interest
-            else "оберіть культурний простір відповідно до власних уподобань"
-        )
         constraint_note = (
             " Під час вибору врахуйте вказані вами обмеження."
             if request.constraints
             else ""
         )
-        draft = PlanDraft(
-            days=[
+        style_notes = {
+            "budget": "надавайте перевагу безкоштовним або недорогим варіантам",
+            "balanced": "поєднуйте доступні варіанти з комфортом",
+            "comfort": "віддавайте перевагу зручності в межах бюджету",
+        }
+        accommodation_names = {
+            "hotel": "готель",
+            "apartment": "апартаменти",
+            "hostel": "хостел",
+            "guesthouse": "гостьовий дім",
+        }
+        days = []
+        for day_index, day in enumerate(self._dates(request.start_date, request.end_date)):
+            interest = (
+                request.interests[day_index % len(request.interests)]
+                if request.interests
+                else "місцеву культуру"
+            )
+            focused_activity = DAY_FOCUSES[day_index % len(DAY_FOCUSES)].format(
+                interest=interest
+            ) + constraint_note
+            if day_index == 0:
+                focused_activity += (
+                    f" Упродовж поїздки {style_notes[request.travel_style]}."
+                )
+                if request.accommodation_type:
+                    accommodation = accommodation_names[request.accommodation_type]
+                    focused_activity += (
+                        f" Для ночівлі розглядайте варіант «{accommodation}» "
+                        "і окремо перевірте його наявність та вартість."
+                    )
+            days.append(
                 ItineraryDay(
                     date=day,
                     activities=[
-                        f"Огляньте різні райони {request.destination} пішки або громадським транспортом і звірте маршрут з актуальною картою.",
-                        f"У {request.destination} {focus}; перед візитом перевірте доступність і години роботи.{constraint_note}",
-                        "Залиште час для відпочинку та зміни плану залежно від погоди й самопочуття.",
+                        DAY_STARTS[day_index % len(DAY_STARTS)].format(
+                            destination=request.destination
+                        ),
+                        focused_activity,
+                        DAY_ENDINGS[day_index % len(DAY_ENDINGS)],
                     ],
                 )
-                for day in self._dates(request.start_date, request.end_date)
-            ],
+            )
+        draft = PlanDraft(
+            days=days,
             missing_data=[
                 "live_weather",
                 "current_prices",

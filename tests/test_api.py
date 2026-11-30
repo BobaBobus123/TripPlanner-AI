@@ -1,9 +1,15 @@
+import json
 import time
 
+import httpx
+from pydantic import SecretStr
 from fastapi.testclient import TestClient
 
 from tripplanner.config import Settings
 from tripplanner.main import create_app
+from tripplanner.models import LiveTravelInfo, PlanRequest
+from tripplanner.services.google_maps import GoogleMapsService
+from tripplanner.services.live_travel import LiveTravelService
 
 
 def valid_request() -> dict:
@@ -40,11 +46,29 @@ def test_health_does_not_call_provider() -> None:
     assert response.json()["checks"]["ai_mode"] == "demo"
 
 
+def test_compiled_stylesheet_is_served() -> None:
+    with TestClient(create_app(Settings(storage_backend="memory"))) as client:
+        page = client.get("/")
+        response = client.get("/assets/app.css")
+
+    assert page.status_code == 200
+    assert 'href="/assets/app.css"' in page.text
+    assert 'id="theme-toggle"' in page.text
+    assert 'id="currency-preset"' in page.text
+    assert 'data-trip-length-days="7"' in page.text
+    assert 'id="remember-settings"' in page.text
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/css")
+    assert ".tw-antialiased" in response.text
+    assert ":root[data-theme=dark]" in response.text
+
+
 def test_health_reports_live_provider_without_exposing_credentials() -> None:
     secret = "test-key-never-return-this"
     settings = Settings(
         provider="openai_compat",
         openai_compat_api_key=secret,
+        google_maps_api_key=SecretStr(secret),
         input_cost_per_million_tokens="0.15",
         output_cost_per_million_tokens="0.60",
     )
@@ -99,6 +123,26 @@ def test_global_provider_mode_can_only_be_changed_by_configured_admin() -> None:
     assert forbidden_switch.status_code == 404
 
 
+def test_admin_can_select_local_ollama_without_api_key_or_token_prices() -> None:
+    settings = Settings(app_admin_email="owner@example.com")
+    with TestClient(create_app(settings)) as client:
+        csrf = register(client, "owner@example.com")
+        initial = client.get("/api/v1/settings/provider")
+        switched = client.put(
+            "/api/v1/settings/provider",
+            json={"mode": "ollama"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        health = client.get("/health")
+
+    assert "ollama" in initial.json()["available_modes"]
+    assert switched.status_code == 200
+    assert switched.json()["mode"] == "ollama"
+    assert switched.json()["model"] == "qwen2.5:3b"
+    assert health.json()["checks"]["ai_mode"] == "local"
+    assert health.json()["checks"]["model"] == "qwen2.5:3b"
+
+
 def test_registration_allows_immediate_login_without_email_delivery() -> None:
     with TestClient(create_app()) as client:
         registration = client.post(
@@ -120,6 +164,21 @@ def test_registration_allows_immediate_login_without_email_delivery() -> None:
     cookie = login.headers["set-cookie"].lower()
     assert "httponly" in cookie
     assert "samesite=lax" in cookie
+
+
+def test_registration_accepts_six_character_password_and_rejects_five() -> None:
+    with TestClient(create_app(Settings(storage_backend="memory"))) as client:
+        too_short = client.post(
+            "/api/v1/auth/register",
+            json={"email": "short@example.com", "password": "12345"},
+        )
+        accepted = client.post(
+            "/api/v1/auth/register",
+            json={"email": "valid@example.com", "password": "123456"},
+        )
+
+    assert too_short.status_code == 422
+    assert accepted.status_code == 201
 
 
 def test_registration_persists_across_app_restart(tmp_path) -> None:
@@ -240,7 +299,13 @@ def test_job_ownership_and_logout_revoke_session() -> None:
     assert revoked.status_code == 401
 
 
-def test_worker_persists_result_and_emits_replayable_events() -> None:
+def test_worker_persists_result_and_emits_replayable_events(monkeypatch) -> None:
+    async def no_live_data(
+        service: LiveTravelService, request: PlanRequest
+    ) -> LiveTravelInfo:
+        return LiveTravelInfo()
+
+    monkeypatch.setattr(LiveTravelService, "collect", no_live_data)
     with TestClient(create_app(Settings(mock_delay_seconds=0.01))) as client:
         csrf = register(client)
         created = client.post(
@@ -343,6 +408,11 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert 'lang="uk"' in page.text
     assert "Створити обліковий запис" in page.text
     assert 'id="register-password-confirm"' in register_page.text
+    assert (
+        'id="register-password" name="password" type="password" autocomplete="new-password" required minlength="6"'
+        in register_page.text
+    )
+    assert "Щонайменше 6 символів" in register_page.text
     assert "Підтвердьте електронну пошту" in verify_page.text
     assert 'href="/register"' in login_page.text
     assert 'href="/login"' in register_page.text
@@ -352,9 +422,193 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert 'data-view="new"' in page.text
     assert 'data-view="detail"' in page.text
     assert "EventSource" in page.text
-    assert "Як створюється план" in page.text
+    assert "планувальник пропонує маршрут" in new_trip.text
     assert "не підключений до чату Copilot" in page.text
+    assert 'list="destination-options"' in new_trip.text
+    assert 'id="budget-summary"' in new_trip.text
+    assert 'id="preview-destination"' in new_trip.text
+    assert 'id="travel-style" name="travel_style"' in new_trip.text
+    assert 'id="accommodation-type" name="accommodation_type"' in new_trip.text
+    assert 'data-preference-field="interests"' in new_trip.text
+    assert 'id="google-maps-info"' in detail.text
     assert 'id="check-service"' in page.text
     assert "X-Owner-ID" not in page.text
     assert specification["info"]["title"] == "TripPlanner AI — планування подорожей"
     assert specification["paths"]["/api/v1/jobs"]["post"]["summary"] == "Поставити створення плану в чергу"
+    assert specification["paths"]["/api/v1/destinations/search"]["get"]["summary"] == "Знайти міста й регіони"
+    assert specification["paths"]["/api/v1/jobs/{job_id}/google-maps"]["get"]["summary"] == "Знайти місця й піший маршрут"
+
+
+def test_destination_search_requires_login_and_returns_disambiguated_matches() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["name"] == "Par"
+        assert request.url.params["count"] == "8"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "name": "Paris",
+                        "admin1": "Île-de-France",
+                        "country": "France",
+                    },
+                    {
+                        "name": "Paris",
+                        "admin1": "Texas",
+                        "country": "United States",
+                    },
+                    {"name": "X" * 101},
+                ]
+            },
+        )
+
+    app = create_app(Settings(storage_backend="memory"))
+    app.state.live_travel_service = LiveTravelService(httpx.MockTransport(handler))
+    with TestClient(app) as client:
+        unauthorized = client.get("/api/v1/destinations/search?q=Par")
+        register(client)
+        response = client.get("/api/v1/destinations/search?q=Par")
+
+    assert unauthorized.status_code == 401
+    assert response.status_code == 200
+    assert response.json()["suggestions"] == [
+        "Paris, Île-de-France, France",
+        "Paris, Texas, United States",
+    ]
+
+
+def test_destination_search_reports_upstream_failure() -> None:
+    app = create_app(Settings(storage_backend="memory"))
+    app.state.live_travel_service = LiveTravelService(
+        httpx.MockTransport(lambda request: httpx.Response(503))
+    )
+    with TestClient(app) as client:
+        register(client)
+        response = client.get("/api/v1/destinations/search?q=Ky")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "location_search_unavailable"
+
+
+def test_google_maps_endpoint_returns_places_and_ephemeral_walking_route() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Goog-Api-Key"] == "test-key"
+        if request.url.host == "places.googleapis.com":
+            assert request.headers["X-Goog-FieldMask"] == (
+                "places.id,places.displayName,places.formattedAddress,"
+                "places.location,places.googleMapsUri"
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "places": [
+                        {
+                            "id": "place-one",
+                            "displayName": {"text": "Place One"},
+                            "formattedAddress": "First street",
+                            "location": {"latitude": 48.85, "longitude": 2.35},
+                            "googleMapsUri": "https://maps.google.com/?cid=1",
+                        },
+                        {
+                            "id": "place-two",
+                            "displayName": {"text": "Place Two"},
+                            "formattedAddress": "Second street",
+                            "location": {"latitude": 48.86, "longitude": 2.34},
+                            "googleMapsUri": "https://maps.google.com/?cid=2",
+                        },
+                        {
+                            "id": "place-three",
+                            "displayName": {"text": "Place Three"},
+                            "formattedAddress": "Third street",
+                            "location": {"latitude": 48.87, "longitude": 2.33},
+                            "googleMapsUri": "https://maps.google.com/?cid=3",
+                        },
+                        {
+                            "id": "place-four",
+                            "displayName": {"text": "Place Four"},
+                            "formattedAddress": "Fourth street",
+                            "location": {"latitude": 48.88, "longitude": 2.32},
+                            "googleMapsUri": "https://maps.google.com/?cid=4",
+                        },
+                    ]
+                },
+            )
+        assert request.url.host == "routes.googleapis.com"
+        assert request.headers["X-Goog-FieldMask"] == (
+            "routes.distanceMeters,routes.duration,"
+            "routes.optimizedIntermediateWaypointIndex"
+        )
+        route_request = json.loads(request.content)
+        assert route_request["travelMode"] == "WALK"
+        assert route_request["optimizeWaypointOrder"] is True
+        assert route_request["intermediates"][0]["location"]["latLng"]["latitude"] == 48.86
+        return httpx.Response(
+            200,
+            json={
+                "routes": [{
+                    "distanceMeters": 3200,
+                    "duration": "1800s",
+                    "optimizedIntermediateWaypointIndex": [1, 0],
+                }]
+            },
+        )
+
+    app = create_app(
+        Settings(
+            storage_backend="memory",
+            google_maps_api_key=SecretStr("test-key"),
+        )
+    )
+    app.state.google_maps_service = GoogleMapsService(
+        SecretStr("test-key"),
+        httpx.MockTransport(handler),
+    )
+    with TestClient(app) as client:
+        unauthorized = client.get(
+            "/api/v1/jobs/00000000-0000-4000-8000-000000000001/google-maps"
+        )
+        csrf = register(client)
+        created = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf},
+        )
+        job_id = created.json()["job"]["id"]
+        response = client.get(f"/api/v1/jobs/{job_id}/google-maps")
+        persisted = client.get(f"/api/v1/jobs/{job_id}")
+
+    assert unauthorized.status_code == 401
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["places"][0]["place_id"] == "place-one"
+    assert response.json()["walking_route"]["distance_meters"] == 3200
+    assert response.json()["walking_route"]["duration_seconds"] == 1800
+    assert response.json()["walking_route"]["stops"] == [
+        "Place One",
+        "Place Three",
+        "Place Two",
+        "Place Four",
+    ]
+    assert "travelmode=walking" in response.json()["walking_route"]["maps_uri"]
+    assert (
+        "waypoints=48.870000%2C2.330000%7C48.860000%2C2.340000"
+        in response.json()["walking_route"]["maps_uri"]
+    )
+    assert response.json()["attribution"] == "Google Maps"
+    assert "Place One" not in persisted.text
+
+
+def test_google_maps_endpoint_explains_missing_server_key() -> None:
+    app = create_app(Settings(storage_backend="memory"))
+    with TestClient(app) as client:
+        csrf = register(client)
+        created = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf},
+        )
+        job_id = created.json()["job"]["id"]
+        response = client.get(f"/api/v1/jobs/{job_id}/google-maps")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "maps_not_configured"

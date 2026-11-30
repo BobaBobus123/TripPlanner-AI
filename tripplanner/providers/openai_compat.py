@@ -1,7 +1,9 @@
 import asyncio
+from typing import Literal
 from time import perf_counter
 
 import httpx
+from pydantic import SecretStr
 
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure
@@ -14,28 +16,47 @@ class OpenAICompatProvider:
         self,
         settings: Settings,
         transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        base_url: str | None = None,
+        api_key: SecretStr | None = None,
+        model: str | None = None,
+        source: Literal["main", "ollama"] = "main",
+        timeout_seconds: float | None = None,
+        overall_deadline_seconds: float | None = None,
     ) -> None:
         self._settings = settings
         self._transport = transport
+        self._base_url = base_url or str(settings.openai_compat_base_url)
+        self._api_key = api_key if api_key is not None else settings.openai_compat_api_key
+        self._model = model or settings.openai_compat_model
+        self._source = source
+        self._timeout_seconds = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else settings.provider_timeout_seconds
+        )
+        self._overall_deadline_seconds = (
+            overall_deadline_seconds
+            if overall_deadline_seconds is not None
+            else settings.overall_deadline_seconds
+        )
 
     async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
-        del request
-        key = self._settings.openai_compat_api_key
-        if key is None:
+        if self._api_key is None:
             raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
-        headers = {"Authorization": f"Bearer {key.get_secret_value()}"}
+        headers = {"Authorization": f"Bearer {self._api_key.get_secret_value()}"}
         payload = {
-            "model": self._settings.openai_compat_model,
+            "model": self._model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.2,
             "max_tokens": self._settings.max_output_tokens,
-            "response_format": {"type": "json_object"},
+            "response_format": self._response_format(request),
         }
-        url = f"{str(self._settings.openai_compat_base_url).rstrip('/')}/chat/completions"
-        timeout = httpx.Timeout(self._settings.provider_timeout_seconds)
+        url = f"{self._base_url.rstrip('/')}/chat/completions"
+        timeout = httpx.Timeout(self._timeout_seconds)
         started = perf_counter()
         try:
-            async with asyncio.timeout(self._settings.overall_deadline_seconds):
+            async with asyncio.timeout(self._overall_deadline_seconds):
                 async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
                     response = await client.post(url, headers=headers, json=payload)
         except TimeoutError as exc:
@@ -69,10 +90,14 @@ class OpenAICompatProvider:
             content=content,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            model=self._settings.openai_compat_model,
-            source="main",
+            model=self._model,
+            source=self._source,
             latency_ms=(perf_counter() - started) * 1000,
         )
+
+    def _response_format(self, request: PlanRequest) -> dict[str, object]:
+        del request
+        return {"type": "json_object"}
 
     @staticmethod
     def _nonnegative_int(value: object) -> int:

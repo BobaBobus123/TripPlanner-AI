@@ -20,6 +20,7 @@ def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
     if actual_dates != expected_dates:
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
 
+    seen_day_plans: set[tuple[str, ...]] = set()
     for day in draft.days:
         activities = [activity.strip().casefold() for activity in day.activities]
         if (
@@ -28,6 +29,10 @@ def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
             or len(set(activities)) != len(activities)
         ):
             raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        day_plan = tuple(sorted(activities))
+        if day_plan in seen_day_plans:
+            raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        seen_day_plans.add(day_plan)
 
     if not REQUIRED_MISSING_DATA.issubset(draft.missing_data):
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)

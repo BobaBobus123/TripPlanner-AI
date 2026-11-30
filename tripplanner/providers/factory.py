@@ -3,17 +3,20 @@ from typing import Literal
 from tripplanner.config import Settings
 from tripplanner.providers.base import PlanProvider
 from tripplanner.providers.mock import MockProvider
+from tripplanner.providers.ollama import OllamaProvider
 from tripplanner.providers.openai_compat import OpenAICompatProvider
 from tripplanner.providers.recorded import RecordedProvider
 
 
-ProviderMode = Literal["mock", "openai_compat"]
+ProviderMode = Literal["mock", "openai_compat", "ollama"]
 
 
 def create_provider(settings: Settings, mode: ProviderMode) -> PlanProvider:
     provider: PlanProvider
     if mode == "mock":
         provider = MockProvider(settings)
+    elif mode == "ollama":
+        provider = OllamaProvider(settings)
     else:
         provider = OpenAICompatProvider(settings)
 
@@ -23,7 +26,8 @@ def create_provider(settings: Settings, mode: ProviderMode) -> PlanProvider:
             settings.recorded_path,
             settings.recorded_mode,
             fingerprint=(
-                f"{mode}:{settings.openai_compat_model}:"
+                f"{mode}:"
+                f"{settings.ollama_model if mode == 'ollama' else settings.openai_compat_model}:"
                 f"{settings.max_output_tokens}:temperature=0.2"
             ),
         )

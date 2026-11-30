@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date
+from typing import Any
 
 import httpx
 
@@ -15,11 +16,34 @@ class LiveTravelService:
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
 
+    async def search_destinations(self, query: str) -> list[str]:
+        async with asyncio.timeout(2.5):
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(2.0),
+                transport=self._transport,
+                headers={"User-Agent": "TripPlanner-AI/1.0"},
+            ) as client:
+                results = await self._search_geocoding(client, query, count=8)
+
+        suggestions: list[str] = []
+        seen: set[str] = set()
+        for result in results:
+            parts = [
+                value.strip()
+                for key in ("name", "admin1", "country")
+                if isinstance((value := result.get(key)), str) and value.strip()
+            ]
+            label = ", ".join(dict.fromkeys(parts))
+            if label and len(label) <= 100 and label.casefold() not in seen:
+                suggestions.append(label)
+                seen.add(label.casefold())
+        return suggestions
+
     async def collect(self, request: PlanRequest) -> LiveTravelInfo:
         try:
-            async with asyncio.timeout(2.0):
+            async with asyncio.timeout(8.0):
                 async with httpx.AsyncClient(
-                    timeout=httpx.Timeout(1.5),
+                    timeout=httpx.Timeout(5.0),
                     transport=self._transport,
                     headers={"User-Agent": "TripPlanner-AI/1.0"},
                 ) as client:
@@ -69,12 +93,7 @@ class LiveTravelService:
         self, client: httpx.AsyncClient, destination: str
     ) -> dict[str, float] | None:
         try:
-            response = await client.get(
-                "https://geocoding-api.open-meteo.com/v1/search",
-                params={"name": destination, "count": 1, "language": "uk", "format": "json"},
-            )
-            response.raise_for_status()
-            result = response.json().get("results") or []
+            result = await self._search_geocoding(client, destination, count=1)
             if not result:
                 return None
             return {
@@ -83,6 +102,23 @@ class LiveTravelService:
             }
         except (httpx.HTTPError, KeyError, TypeError, ValueError):
             return None
+
+    @staticmethod
+    async def _search_geocoding(
+        client: httpx.AsyncClient, query: str, *, count: int
+    ) -> list[dict[str, Any]]:
+        response = await client.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": query, "count": count, "language": "en", "format": "json"},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            return []
+        results = payload.get("results")
+        if not isinstance(results, list):
+            return []
+        return [result for result in results if isinstance(result, dict)]
 
     async def _weather(
         self,

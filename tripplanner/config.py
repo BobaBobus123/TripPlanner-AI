@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
-    provider: Literal["mock", "openai_compat"] = "mock"
+    provider: Literal["mock", "openai_compat", "ollama"] = "mock"
     app_admin_email: str | None = None
     email_backend: Literal["development", "smtp"] = "development"
     email_from: str | None = None
@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     openai_compat_base_url: AnyHttpUrl = "https://api.openai.com/v1"
     openai_compat_api_key: SecretStr | None = None
     openai_compat_model: str = "gpt-4o-mini"
+    ollama_base_url: AnyHttpUrl = "http://127.0.0.1:11434/v1"
+    ollama_model: str = "qwen2.5:3b"
+    ollama_timeout_seconds: float = Field(default=300, gt=0, le=600)
+    ollama_overall_deadline_seconds: float = Field(default=330, gt=0, le=600)
+    google_maps_api_key: SecretStr | None = None
     provider_timeout_seconds: float = Field(default=30, gt=0, le=180)
     overall_deadline_seconds: float = Field(default=45, gt=0, le=240)
     max_context_tokens: int = Field(default=3000, ge=128, le=16000)
@@ -88,6 +93,10 @@ class Settings(BaseSettings):
         )
         return self.recorded_mode == "replay" or (has_key and has_prices)
 
+    @property
+    def ollama_available(self) -> bool:
+        return bool(self.ollama_model.strip())
+
     @model_validator(mode="after")
     def validate_provider_configuration(self) -> "Settings":
         if (
@@ -125,4 +134,6 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "At least one token price must be configured for the openai_compat provider"
                 )
+        if self.provider == "ollama" and not self.ollama_available:
+            raise ValueError("OLLAMA_MODEL must not be blank for the ollama provider")
         return self

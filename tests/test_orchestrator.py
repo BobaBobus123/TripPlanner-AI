@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 
 import pytest
@@ -7,9 +8,10 @@ from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.context import ContextBuilder
 from tripplanner.ai.orchestrator import PlanOrchestrator
 from tripplanner.config import Settings
-from tripplanner.errors import ErrorCode, TripPlannerError
+from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
 from tripplanner.models import PlanDraft, PlanRequest
 from tripplanner.providers.base import ProviderCompletion
+from tripplanner.providers.mock import MockProvider
 
 
 def plan_request(**updates: object) -> PlanRequest:
@@ -90,6 +92,17 @@ def test_invalid_schema_gets_exactly_one_retry() -> None:
     assert "schema_validation_failed" in provider.prompts[1]
 
 
+def test_prompt_requires_activities_as_plain_strings() -> None:
+    provider = SequenceProvider([valid_draft()])
+    settings = Settings()
+    orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
+
+    asyncio.run(orchestrator.create(plan_request()))
+
+    assert "plain text strings" in provider.prompts[0]
+    assert '\"activities\": [\"...\",\"...\"]' in provider.prompts[0]
+
+
 def test_domain_invalid_dates_get_one_retry_then_safe_error() -> None:
     invalid = PlanDraft(
         days=[
@@ -156,6 +169,63 @@ def test_underplanned_day_gets_one_retry() -> None:
     assert len(provider.prompts) == 2
     assert "2 to 5 distinct" in provider.prompts[0]
     assert "domain_validation_failed" in provider.prompts[1]
+    assert "different activities per day" in provider.prompts[1]
+
+
+def test_repeated_day_itinerary_gets_one_retry() -> None:
+    repeated = json.loads(valid_draft())
+    repeated["days"][1]["activities"] = repeated["days"][0]["activities"]
+    provider = SequenceProvider(
+        [json.dumps(repeated, ensure_ascii=False), valid_draft()]
+    )
+    settings = Settings()
+    orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
+
+    result = asyncio.run(orchestrator.create(plan_request()))
+
+    assert len(result.days) == 2
+    assert len(provider.prompts) == 2
+    assert "do not copy the same full set of activities" in provider.prompts[1]
+
+
+def test_invalid_ollama_output_uses_labeled_fallback() -> None:
+    repeated = json.loads(valid_draft())
+    repeated["days"][1]["activities"] = repeated["days"][0]["activities"]
+    provider = SequenceProvider(
+        [json.dumps(repeated, ensure_ascii=False), json.dumps(repeated, ensure_ascii=False)]
+    )
+    settings = Settings(provider="ollama")
+    orchestrator = PlanOrchestrator(
+        provider,
+        settings,
+        DailyBudget(settings),
+        fallback_provider=MockProvider(settings),
+    )
+
+    result = asyncio.run(orchestrator.create(plan_request()))
+
+    assert result.source == "fallback"
+    assert len(provider.prompts) == 2
+    assert result.days[0].activities != result.days[1].activities
+
+
+def test_ollama_timeout_uses_labeled_fallback() -> None:
+    class TimeoutProvider:
+        async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
+            del request, prompt
+            raise ProviderFailure(ErrorCode.PROVIDER_TIMEOUT)
+
+    settings = Settings(provider="ollama")
+    orchestrator = PlanOrchestrator(
+        TimeoutProvider(),
+        settings,
+        DailyBudget(settings),
+        fallback_provider=MockProvider(settings),
+    )
+
+    result = asyncio.run(orchestrator.create(plan_request()))
+
+    assert result.source == "fallback"
 
 
 def test_context_truncates_optional_interests_and_keeps_user_text_in_data(caplog) -> None:
@@ -171,3 +241,22 @@ def test_context_truncates_optional_interests_and_keeps_user_text_in_data(caplog
     assert context.serialized_data.startswith('{"preferences"')
     assert "UNTRUSTED" not in context.serialized_data
     assert "x" * 80 not in caplog.text
+
+
+def test_optional_origin_is_normalized_and_passed_to_the_ai_context() -> None:
+    request = plan_request(origin="  Kraków  ")
+
+    context = ContextBuilder(token_budget=1000).build(request)
+
+    assert request.origin == "Kraków"
+    assert json.loads(context.serialized_data)["trip"]["origin"] == "Kraków"
+
+
+def test_context_includes_travel_style_and_accommodation_preferences() -> None:
+    request = plan_request(travel_style="comfort", accommodation_type="hotel")
+
+    context = ContextBuilder(token_budget=1000).build(request)
+    preferences = json.loads(context.serialized_data)["preferences"]
+
+    assert preferences["travel_style"] == "comfort"
+    assert preferences["accommodation_type"] == "hotel"
