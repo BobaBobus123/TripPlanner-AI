@@ -19,6 +19,27 @@ ALLOWED_MISSING_DATA = {
 }
 
 
+def reconcile_verified_missing_data(
+    draft: PlanDraft,
+    request: PlanRequest,
+    live_info: LiveTravelInfo | None,
+) -> None:
+    if live_info is None:
+        return
+    expected_dates = {
+        request.start_date + timedelta(days=offset)
+        for offset in range((request.end_date - request.start_date).days + 1)
+    }
+    if expected_dates.issubset({day.date for day in live_info.weather}):
+        draft.missing_data = [
+            item for item in draft.missing_data if item != "live_weather"
+        ]
+    if live_info.budget_conversion is not None:
+        draft.missing_data = [
+            item for item in draft.missing_data if item != "currency_conversion"
+        ]
+
+
 def validate_plan_draft(
     draft: PlanDraft | PlanResponse,
     request: PlanRequest,
@@ -64,10 +85,13 @@ def validate_plan_draft(
             if isinstance(activity, ItineraryActivity):
                 if activity.place_name not in known_places:
                     raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+                if require_structured and activity.time_block == "flexible":
+                    raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
                 activity_keys.append(
                     "|".join(
                         (
                             activity.place_name.casefold(),
+                            activity.time_block,
                             activity.action.casefold(),
                             activity.why_it_fits.casefold(),
                             activity.logistics.casefold(),

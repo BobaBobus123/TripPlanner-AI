@@ -5,8 +5,8 @@ from string import Template
 from tripplanner.ai.context import BuiltContext
 from tripplanner.models import PlanDraft
 
-PROMPT_VERSION = "plan-v6"
-PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "plan_v6.txt"
+PROMPT_VERSION = "plan-v7"
+PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "plan_v7.txt"
 
 
 class PromptRenderer:

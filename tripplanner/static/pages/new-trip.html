@@ -1,0 +1,196 @@
+<section class="page-view" id="new-trip-page" data-view="new" hidden>
+              <div class="new-page-heading">
+                <div class="new-page-copy">
+                  <h2 id="new-trip-title" tabindex="-1">Сплануйте свою подорож</h2>
+                </div>
+                <aside class="trip-preview" aria-label="Попередній підсумок подорожі">
+                  <h3 id="preview-destination">Куди вирушимо?</h3>
+                  <p class="preview-origin" id="preview-origin">Місце виїзду можна додати</p>
+                  <div class="preview-facts">
+                    <span id="preview-dates">Оберіть дати</span>
+                    <span id="preview-duration">Тривалість з’явиться тут</span>
+                    <span id="preview-budget">Бюджет на людину —</span>
+                  </div>
+                </aside>
+              </div>
+              <p class="plan-disclaimer">Маршрут — це рекомендації. Квитки й житло не бронюються, ціни потрібно перевірити.</p>
+              <section class="card new-trip-form-card" aria-labelledby="form-title">
+                <h2 id="form-title">Деталі подорожі</h2>
+                <ol class="steps" aria-label="Кроки створення плану">
+                  <li aria-current="step"><span>1</span>Подорож</li>
+                  <li><span>2</span>Побажання</li>
+                  <li><span>3</span>Перевірка</li>
+                </ol>
+                <form id="plan-form">
+                  <div class="remember-settings">
+                    <label class="checkbox-row" for="remember-settings">
+                      <input id="remember-settings" type="checkbox">
+                      <span><strong>Запам’ятати налаштування на цьому пристрої</strong><br><span class="hint">За вашим вибором збережемо поля подорожі у браузері для наступного разу.</span></span>
+                    </label>
+                    <p class="hint remember-status" id="remember-status" role="status">За замовчуванням дані форми не зберігаються.</p>
+                  </div>
+                  <section class="step-panel" data-step="1" aria-labelledby="trip-title">
+                    <h3 id="trip-title">1. Куди й коли ви їдете?</h3>
+                    <p class="hint">Оберіть напрямок зі списку або введіть вручну. Бюджет вкажіть загальний на всіх мандрівників.</p>
+                    <div class="example-fill">
+                      <button type="button" class="button secondary" id="fill-example">Заповнити приклад: Львів</button>
+                      <p class="hint" id="example-status" role="status" aria-live="polite">Приклад можна змінити перед створенням плану.</p>
+                    </div>
+                    <div class="field-grid">
+                      <div class="field full">
+                        <label for="destination">Місто або напрямок</label>
+                        <input id="destination" name="destination" required minlength="1" maxlength="100" autocomplete="off" list="destination-options" placeholder="Наприклад: Прага, Чехія" aria-describedby="destination-help destination-search-status">
+                        <datalist id="destination-options"></datalist>
+                        <p class="hint" id="destination-help">Наприклад: Львів або Прага</p>
+                        <p class="hint" id="destination-search-status" role="status" aria-live="polite">Введіть щонайменше 2 символи, щоб знайти місто або регіон у світі.</p>
+                        <div class="destination-suggestions" role="group" aria-label="Швидкий вибір напрямку">
+                          <button type="button" class="destination-chip" data-destination="Львів">Львів</button>
+                          <button type="button" class="destination-chip" data-destination="Карпати">Карпати</button>
+                          <button type="button" class="destination-chip" data-destination="Київ">Київ</button>
+                          <button type="button" class="destination-chip" data-destination="Прага">Прага</button>
+                        </div>
+                      </div>
+                      <div class="field full">
+                        <label for="origin">Звідки вирушаєте? <span class="hint">(необов’язково)</span></label>
+                        <input id="origin" name="origin" maxlength="100" autocomplete="off" list="origin-options" placeholder="Наприклад: Київ або Kyi" aria-describedby="origin-help origin-search-status">
+                        <datalist id="origin-options"></datalist>
+                        <p class="hint" id="origin-help">Місто або аеропорт допоможе точніше спланувати дорогу й надалі шукати квитки.</p>
+                        <p class="hint" id="origin-search-status" role="status" aria-live="polite">Можна пропустити й додати пізніше.</p>
+                      </div>
+                      <div class="field">
+                        <label for="start-date">Дата початку</label>
+                        <input id="start-date" name="start_date" type="date" required>
+                      </div>
+                      <div class="field">
+                        <label for="end-date">Дата завершення</label>
+                        <input id="end-date" name="end_date" type="date" required aria-describedby="date-help">
+                        <p class="hint" id="date-help">До 31 дня. Прогноз погоди зазвичай доступний лише на найближчі 16 днів.</p>
+                        <div class="date-shortcuts" role="group" aria-label="Швидко вибрати тривалість подорожі">
+                          <button type="button" class="choice-chip" data-trip-length-days="3">3 дні</button>
+                          <button type="button" class="choice-chip" data-trip-length-days="5">5 днів</button>
+                          <button type="button" class="choice-chip" data-trip-length-days="7">7 днів</button>
+                          <button type="button" class="choice-chip" data-trip-length-days="14">14 днів</button>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="budget">Бюджет подорожі</label>
+                        <input id="budget" name="budget" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" placeholder="Наприклад: 1200" required aria-describedby="budget-help budget-summary">
+                        <p class="hint" id="budget-help">Загальна сума на всіх мандрівників. Бронювання та актуальні ціни ще не підключені.</p>
+                        <p class="hint budget-summary" id="budget-summary" aria-live="polite"></p>
+                      </div>
+                      <div class="field">
+                        <label for="currency">Валюта бюджету</label>
+                        <div class="currency-controls">
+                          <select id="currency-preset" aria-label="Швидко вибрати популярну валюту">
+                            <option value="">Популярні…</option>
+                            <option value="UAH">UAH · гривня</option>
+                            <option value="USD">USD · долар США</option>
+                            <option value="EUR">EUR · євро</option>
+                            <option value="PLN">PLN · злотий</option>
+                            <option value="CZK">CZK · чеська крона</option>
+                            <option value="GBP">GBP · фунт</option>
+                            <option value="CHF">CHF · франк</option>
+                            <option value="TRY">TRY · турецька ліра</option>
+                            <option value="JPY">JPY · єна</option>
+                            <option value="CAD">CAD · канадський долар</option>
+                          </select>
+                          <input id="currency" name="currency" value="USD" autocomplete="off" autocapitalize="characters" placeholder="Власний код" pattern="[A-Za-z]{3}" maxlength="3" required aria-describedby="currency-help">
+                        </div>
+                        <p class="hint" id="currency-help">Виберіть варіант ліворуч або введіть будь-який власний ISO-код із 3 літер. Конвертація валют не виконується.</p>
+                      </div>
+                      <div class="field">
+                        <label for="travelers">Кількість мандрівників</label>
+                        <input id="travelers" name="traveler_count" type="number" min="1" max="20" value="1" step="1" required>
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <span></span>
+                      <button type="button" class="button" data-next>Далі: побажання</button>
+                    </div>
+                  </section>
+
+                  <section class="step-panel" data-step="2" aria-labelledby="preferences-title" hidden>
+                    <h3 id="preferences-title">2. Що вам подобається?</h3>
+                    <p class="hint">Цей крок необов’язковий. Додайте до 10 побажань — кожне з нового рядка або через кому.</p>
+                    <div class="field-grid">
+                      <div class="field full">
+                        <label for="interests">Інтереси</label>
+                        <textarea id="interests" name="interests" maxlength="900" aria-describedby="interests-help interests-counter" placeholder="Наприклад: архітектура&#10;місцева кухня"></textarea>
+                        <p class="hint" id="interests-help">Кожен пункт — не довший за 80 символів.</p>
+                        <p class="field-counter" id="interests-counter">0 з 10 побажань · 0 з 900 символів</p>
+                        <div class="choice-group">
+                          <p class="choice-group-label">Швидко додати інтереси</p>
+                          <div class="choice-chips" role="group" aria-label="Популярні інтереси">
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Архітектура" aria-pressed="false">Архітектура</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Місцева кухня" aria-pressed="false">Місцева кухня</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Музеї та історія" aria-pressed="false">Музеї та історія</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Природа" aria-pressed="false">Природа</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Місцеві ринки й кава" aria-pressed="false">Місцеві ринки й кава</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Мистецтво" aria-pressed="false">Мистецтво</button>
+                            <button type="button" class="choice-chip" data-preference-field="interests" data-preference-value="Відпочинок біля води" aria-pressed="false">Біля води</button>
+                          </div>
+                        </div>
+                        <p class="hint" id="preference-chip-status" role="status" aria-live="polite"></p>
+                      </div>
+                      <div class="field full">
+                        <label for="constraints">Обмеження та важливі умови</label>
+                        <textarea id="constraints" name="constraints" maxlength="900" aria-describedby="constraints-help constraints-counter" placeholder="Наприклад: без тривалих піших маршрутів"></textarea>
+                        <p class="hint" id="constraints-help">Не додавайте секрети чи платіжні дані.</p>
+                        <p class="field-counter" id="constraints-counter">0 з 10 обмежень · 0 з 900 символів</p>
+                        <div class="choice-group">
+                          <p class="choice-group-label">Оберіть зручний темп</p>
+                          <div class="choice-chips" role="group" aria-label="Побажання до темпу подорожі">
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Спокійний темп і перерви" aria-pressed="false">Спокійний темп</button>
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Більше пішохідних маршрутів" aria-pressed="false">Більше прогулянок</button>
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Без довгих прогулянок" aria-pressed="false">Менше ходьби</button>
+                            <button type="button" class="choice-chip" data-preference-field="constraints" data-preference-value="Подорож із дітьми" aria-pressed="false">З дітьми</button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="travel-style">Стиль витрат</label>
+                        <select id="travel-style" name="travel_style" aria-describedby="travel-style-help">
+                          <option value="budget">Економний — більше безкоштовних і недорогих ідей</option>
+                          <option value="balanced" selected>Збалансований — розумне поєднання ціни й комфорту</option>
+                          <option value="comfort">Комфортний — менше компромісів у зручності</option>
+                        </select>
+                        <p class="hint" id="travel-style-help">Це орієнтир для маршруту, а не розрахунок цін.</p>
+                      </div>
+                      <div class="field">
+                        <label for="accommodation-type">Побажання до житла</label>
+                        <select id="accommodation-type" name="accommodation_type" aria-describedby="accommodation-help">
+                          <option value="">Не принципово</option>
+                          <option value="hotel">Готель</option>
+                          <option value="apartment">Апартаменти</option>
+                          <option value="hostel">Хостел</option>
+                          <option value="guesthouse">Гостьовий дім</option>
+                        </select>
+                        <p class="hint" id="accommodation-help">Перевага враховується в ідеях; бронювання й доступність не перевіряються.</p>
+                      </div>
+                      <div class="field full">
+                        <label class="checkbox-row" for="weather-required">
+                          <input id="weather-required" name="weather_required" type="checkbox">
+                          <span>Для мене важлива інформація про погоду</span>
+                        </label>
+                        <p class="hint">Під час створення плану сервіс спробує додати Open-Meteo прогноз, якщо дати близькі. Для дальніх поїздок він недоступний.</p>
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <button type="button" class="button secondary" data-back>Назад: подорож</button>
+                      <button type="button" class="button" data-next>Далі: перевірка</button>
+                    </div>
+                  </section>
+
+                  <section class="step-panel" data-step="3" aria-labelledby="review-title" hidden>
+                    <h3 id="review-title" tabindex="-1">3. Перевірте дані</h3>
+                    <p class="hint">Переконайтеся, що все правильно. Після створення план буде збережено в «Моїх подорожах».</p>
+                    <dl class="review" id="review"></dl>
+                    <div class="actions">
+                      <button type="button" class="button secondary" data-back>Назад: побажання</button>
+                      <button type="submit" class="button create-button">Створити план</button>
+                    </div>
+                  </section>
+                </form>
+                <p class="notice" id="status" role="status" aria-live="polite" hidden></p>
+              </section>
+            </section>

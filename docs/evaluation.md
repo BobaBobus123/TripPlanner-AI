@@ -9,7 +9,7 @@
 Звичайний прогін завжди використовує `MockProvider` і `httpx.MockTransport`; він не читає AI-ключ і не викликає платний чи зовнішній API:
 
 ```powershell
-python -m scripts.run_eval --k 3
+python eval\run.py --k 3
 ```
 
 Звіт із версією prompt, категоріями, результатами кожного повтору та тривалістю записується в `eval/runs/`. Директорія ігнорується Git, оскільки прогони є локальними артефактами.
@@ -35,7 +35,23 @@ python -m scripts.compare_eval eval/runs\baseline.json eval/runs\candidate.json 
 
 ```powershell
 python -m pytest -q
-python -m scripts.run_eval --k 3
+python eval\run.py --k 3
 ```
 
 Тести за замовчуванням ізольовані від мережевих API і використовують mock transport, temporary SQLite та offline fixtures. Не передавайте production secrets у pytest process.
+
+Фінальна перевірка API/OpenAPI, некоректних відповідей, каталогу помилок, prompt-injection маркерів, витоку секретів, idempotency та mock/recorded сценаріїв запускається повним `pytest`. Знімок контракту оновлюйте тільки за навмисної зміни API:
+
+```powershell
+python -m scripts.update_openapi_snapshot
+python -m pytest tests\test_openapi_contract.py -q
+```
+
+Для Render запускайте окрему зовнішню smoke-перевірку після успішного deploy:
+
+```powershell
+$env:DEMO_TOKEN = "<токен із Render Environment>"
+python scripts\smoke.py https://<ім’я-сервісу>.onrender.com
+```
+
+Smoke використовує httpx, health/version, auth gate, тестовий акаунт, його перемикання на mock, завершення job через status polling та контрольований `422`. Він не викликає платний LLM; тестовий акаунт і план залишаються у production PostgreSQL та можуть бути видалені через UI. Цей зовнішній крок тут не виконувався без розгорнутого Render URL і токена.

@@ -1,5 +1,66 @@
 # Розгортання TripPlanner AI
 
+## Render Web Service (ПР20)
+
+Сервіс можна розгорнути з цього репозиторію як один Render **Web Service**. Увімкніть **Auto-Deploy** лише після перевірки зміни; фактичну публічну адресу зафіксуйте в README після створення сервісу.
+
+1. Створіть PostgreSQL у Neon або сумісному керованому сервісі. Скопіюйте pooled connection string із SSL-параметрами; не кладіть його у Git.
+2. У Render оберіть цей GitHub repository, Python 3.11 runtime і задайте:
+
+   ```text
+   Build Command: pip install -r requirements.txt
+   Start Command: uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT --no-access-log
+   Health Check Path: /health/ready
+   ```
+
+   Еквівалентний запуск є в [Procfile](../Procfile). Він підставляє `HOST`/`PORT`, запускає один Uvicorn process і не вмикає debug чи autoreload. Render задає `PORT`; прив’язка до `0.0.0.0` потрібна для маршрутизації платформи.
+3. У **Environment** додайте:
+
+   ```text
+   APP_ENV=production
+   HOST=0.0.0.0
+   STORAGE_BACKEND=postgres
+   DATABASE_URL=<секретний PostgreSQL connection string>
+   SESSION_COOKIE_SECURE=true
+   PUBLIC_BASE_URL=https://<ім’я-сервісу>.onrender.com
+   DEMO_TOKEN=<випадковий токен щонайменше 32 символи>
+   RUN_WORKER_IN_WEB=true
+   AI_ENABLED=true
+   AI_JOBS_PER_USER_PER_DAY=3
+   DAILY_BUDGET_USD=1.00
+   LLM_PROVIDER=openai_compat
+   LLM_BASE_URL=https://integrate.api.nvidia.com/v1
+   LLM_API_KEY=<секретний ключ провайдера>
+   LLM_MODEL=<актуальний model ID>
+   ```
+
+   Для платного тарифу також задайте `OPENAI_COMPAT_FREE_TIER=false`, `INPUT_COST_PER_MILLION_TOKENS` і `OUTPUT_COST_PER_MILLION_TOKENS` за актуальними цінами саме обраної моделі. `OPENAI_COMPAT_FREE_TIER=true` допустимо лише за підтвердженого free-tier; не вгадуйте ціну. `LLM_PROVIDER=mock` дозволяє запустити без хмарного ключа, але тоді `/health` покаже demo/mock, а не live-провайдера. Згенеруйте `DEMO_TOKEN` локально через `python -c "import secrets; print(secrets.token_urlsafe(32))"` і збережіть його окремо від репозиторію.
+4. Не задавайте `CORS_ALLOWED_ORIGINS=*`. UI та API same-origin, тому залиште її порожньою; якщо інтеграція справді потребує CORS, укажіть лише конкретні HTTPS origins через кому.
+5. Запустіть deploy. Перевірте `/health` (доступний без токена), `/health/ready`, захист API без токена та повний mock smoke-сценарій із [scripts/smoke.py](../scripts/smoke.py). Увійдіть на `/login`, введіть DEMO_TOKEN і облікові дані. Render **Logs** отримує allowlisted JSON-події з `stdout`; ключі, email і сирі запити/відповіді не серіалізуються.
+
+`RUN_WORKER_IN_WEB=true` запускає worker у тому самому Python-процесі, тому на Render Free достатньо одного Web Service. Не запускайте додатковий worker на тих самих завданнях, якщо конфігурація це не передбачає. Схема PostgreSQL та provider mode ініціалізуються ідемпотентно при кожному старті. Після втрати worker lease незавершена задача переходить у `interrupted`; автоматичного платного повтору немає.
+
+### Обмеження Render Free і збереження стану
+
+Безкоштовний Render Web Service засинає після періоду бездіяльності, тому перший запит після паузи може бути повільним. Файлова система сервісу ефемерна: локальні БД, JSONL-файли, кеші процесу та файли користувача не слід вважати довговічними; при перезапуску або deploy вони можуть зникнути. Безкоштовний Web Service не надає постійного диска.
+
+Цей deployment вимагає зовнішній PostgreSQL: акаунти, сесії, задачі, історія, user rate/call quota та денний бюджет зберігаються у спільній БД і переживають restart Render. Тимчасові in-memory дані (наприклад, semaphore) створюються заново; логи доступні в Render Log stream, а не як архів у файловій системі. Якщо замість PostgreSQL запустити локальну SQLite, production-конфігурація відхилить запуск; не змінюйте цю перевірку, щоб обійти ephemeral storage.
+
+Експорт або backup бази налаштовуйте незалежно від Render. Статус `/health` показує commit, модель, провайдера, версію prompt і circuit breaker, але не перевіряє зовнішній AI-запит і не розкриває секрети.
+
+### Перевірка, оновлення й відкат
+
+```powershell
+python -m pytest -q
+python eval\run.py --k 3
+$env:DEMO_TOKEN = "<з Render Environment>"
+python scripts\smoke.py https://<ім’я-сервісу>.onrender.com
+```
+
+Smoke використовує mock-провайдера для свого тимчасового акаунта, тому не витрачає live-токени. Він перевіряє `/health`, відмову на захищеному API, авторизацію, mock job до термінального стану та контрольований `422`. Якщо worker вимкнений, БД недоступна або застосунок не готовий, smoke завершується ненульовим кодом.
+
+Перед новим deploy перевірте Render Logs і `/health/ready`. Для rollback оберіть останній успішний deploy у Render **Events/Deploys** і виконайте **Rollback**. Rollback коду не відновлює попередній стан БД; схеми мають залишатися сумісними, а перед зміною схеми потрібна окрема резервна копія. Після rollback ще раз перевірте health і smoke.
+
 ## Локальне Docker demo
 
 Потрібні Docker Engine і Docker Compose v2. Команда збирає образ із точними версіями у `requirements.lock`, запускає mock-провайдер і зберігає SQLite/JSONL у named volume:

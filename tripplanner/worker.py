@@ -8,7 +8,12 @@ from tripplanner.ai.orchestrator import PlanOrchestrator
 from tripplanner.config import Settings
 from tripplanner.errors import ERROR_CATALOG, TripPlannerError
 from tripplanner.models import PlanRequest, PlanResponse
-from tripplanner.observability import install_jsonl_logging, remove_jsonl_logging
+from tripplanner.observability import (
+    install_jsonl_logging,
+    install_stdout_logging,
+    remove_jsonl_logging,
+    remove_stdout_logging,
+)
 from tripplanner.providers.factory import create_provider, provider_fingerprint
 from tripplanner.storage.store import TripPlannerStore
 
@@ -176,8 +181,11 @@ async def run_postgres_worker(settings: Settings) -> None:
     from tripplanner.storage.store import PostgresTripPlannerStore
 
     log_handler = install_jsonl_logging(settings)
+    stdout_handler = None
     database = PostgresDatabase(settings)
     try:
+        if settings.app_env == "production":
+            stdout_handler = install_stdout_logging()
         logger.info("Starting PostgreSQL job worker and connecting to database")
         await database.open()
         from tripplanner.storage.postgres import initialize_schema
@@ -239,6 +247,8 @@ async def run_postgres_worker(settings: Settings) -> None:
             await database.close()
         finally:
             remove_jsonl_logging(log_handler)
+            if stdout_handler is not None:
+                remove_stdout_logging(stdout_handler)
 
 
 if __name__ == "__main__":

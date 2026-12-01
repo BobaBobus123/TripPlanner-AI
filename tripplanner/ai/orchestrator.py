@@ -16,7 +16,10 @@ from tripplanner.ai.circuit_breaker import CircuitBreaker
 from tripplanner.ai.context import ContextBuilder
 from tripplanner.ai.gateway import ProviderGateway
 from tripplanner.ai.prompt import PROMPT_VERSION, PromptRenderer
-from tripplanner.ai.validation import validate_plan_draft
+from tripplanner.ai.validation import (
+    reconcile_verified_missing_data,
+    validate_plan_draft,
+)
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
 from tripplanner.models import LiveTravelInfo, PlanDraft, PlanRequest, PlanResponse
@@ -91,6 +94,9 @@ class PlanOrchestrator:
             if cached_data is not None:
                 try:
                     cached_draft = PlanDraft.model_validate(cached_data)
+                    reconcile_verified_missing_data(
+                        cached_draft, request, live_info
+                    )
                     validate_plan_draft(cached_draft, request, live_info)
                 except (ValidationError, TripPlannerError) as exc:
                     await self._cache_store.delete_plan_cache(owner_id, cache_key)
@@ -128,6 +134,7 @@ class PlanOrchestrator:
                 if on_stage is not None:
                     await on_stage("validating", "Перевіряємо дати, структуру та логіку плану.")
                 draft = PlanDraft.model_validate_json(completion.content)
+                reconcile_verified_missing_data(draft, request, live_info)
                 validate_plan_draft(
                     draft, request, live_info, require_structured=True
                 )
@@ -163,7 +170,8 @@ class PlanOrchestrator:
                     "budget_estimates when current costs are not verified; do not copy "
                     "the same full set of activities to another date; do not invent "
                     "named places when no verified place data is provided; use "
-                    "structured activity objects with exact verified place_name values."
+                    "structured activity objects with exact verified place_name values "
+                    "and a non-flexible time_block for each activity."
                 )
                 if attempt == 1:
                     if self._fallback_provider is not None:
@@ -244,18 +252,7 @@ class PlanOrchestrator:
             )
         completion = await self._fallback_provider.generate(request, "")
         draft = PlanDraft.model_validate_json(completion.content)
-        expected_dates = {
-            request.start_date + timedelta(days=offset)
-            for offset in range((request.end_date - request.start_date).days + 1)
-        }
-        if live_info and expected_dates.issubset({day.date for day in live_info.weather}):
-            draft.missing_data = [
-                item for item in draft.missing_data if item != "live_weather"
-            ]
-        if live_info and live_info.budget_conversion:
-            draft.missing_data = [
-                item for item in draft.missing_data if item != "currency_conversion"
-            ]
+        reconcile_verified_missing_data(draft, request, live_info)
         validate_plan_draft(draft, request, live_info)
         logger.warning(
             "AI plan replaced with deterministic fallback",
@@ -272,23 +269,12 @@ class PlanOrchestrator:
         live_info: LiveTravelInfo | None,
         source: Literal["main", "fallback", "cache", "mock", "ollama", "recorded"],
     ) -> PlanResponse:
+        reconcile_verified_missing_data(draft, request, live_info)
         draft.live_info = live_info
         for day, allocation in zip(
             draft.days, request.daily_budget_allocations, strict=True
         ):
             day.daily_budget_limit = allocation
-        expected_dates = {
-            request.start_date + timedelta(days=offset)
-            for offset in range((request.end_date - request.start_date).days + 1)
-        }
-        if live_info and expected_dates.issubset({day.date for day in live_info.weather}):
-            draft.missing_data = [
-                item for item in draft.missing_data if item != "live_weather"
-            ]
-        if live_info and live_info.budget_conversion:
-            draft.missing_data = [
-                item for item in draft.missing_data if item != "currency_conversion"
-            ]
         return PlanResponse(
             id=str(uuid4()),
             destination=request.destination,

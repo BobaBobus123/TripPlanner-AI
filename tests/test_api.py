@@ -56,26 +56,112 @@ def test_health_does_not_call_provider() -> None:
     assert not live_head.content
 
 
+def test_health_exposes_version_and_prompt_without_secrets(monkeypatch) -> None:
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890")
+    secret = "demo-secret-token-that-is-not-returned"
+    settings = Settings(
+        storage_backend="memory",
+        demo_token=secret,
+        openai_compat_api_key="provider-secret-not-returned",
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/health")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["commit"] == "abcdef123456"
+    assert body["checks"]["ready"] is True
+    assert body["checks"]["prompt_version"] == "plan-v7"
+    assert body["checks"]["provider"] == "mock"
+    assert secret not in response.text
+    assert "provider-secret-not-returned" not in response.text
+
+
+def test_demo_token_guards_data_routes_and_allows_ui_authentication() -> None:
+    demo_token = "demo-token-for-protected-deployment-tests-123"
+    with TestClient(
+        create_app(Settings(storage_backend="memory", demo_token=demo_token))
+    ) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/").status_code == 200
+        denied = client.get("/api/v1/jobs")
+        wrong_token = client.post(
+            "/api/v1/demo/access",
+            json={"token": "not-the-demo-token"},
+        )
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "demo_access_required"
+        assert wrong_token.status_code == 403
+        assert demo_token not in wrong_token.text
+
+        access = client.post(
+            "/api/v1/demo/access",
+            json={"token": demo_token},
+        )
+        assert access.status_code == 204
+        csrf = register(client)
+        assert client.get("/api/v1/jobs").status_code == 200
+
+        client.cookies.delete("tripplanner_demo")
+        header_access = client.get(
+            "/api/v1/jobs",
+            headers={"X-Demo-Token": demo_token},
+        )
+
+    assert header_access.status_code == 200
+
+
+def test_cors_configuration_rejects_wildcard_origins() -> None:
+    with pytest.raises(ValueError, match="explicit HTTP\\(S\\) origins"):
+        Settings(cors_allowed_origins="*")
+
+    settings = Settings(
+        cors_allowed_origins="https://demo.example,https://demo.example"
+    )
+    assert settings.cors_origins == ["https://demo.example"]
+
+
 def test_page_serves_per_day_weather_and_keeps_provider_mode_control() -> None:
     with TestClient(create_app(Settings(storage_backend="memory"))) as client:
         page = client.get("/")
-        response = client.get("/assets/app.css")
+        auth_page = client.get("/assets/pages/login.html")
+        dashboard_page = client.get("/assets/pages/dashboard.html")
+        trips_page = client.get("/assets/pages/trips.html")
+        new_trip_page = client.get("/assets/pages/new-trip.html")
+        detail_page = client.get("/assets/pages/trip-detail.html")
+        app_script = client.get("/assets/js/app.js")
+        response = client.get("/assets/css/styles.css")
 
     assert page.status_code == 200
-    assert 'href="/assets/app.css"' in page.text
+    assert 'href="/assets/css/styles.css"' in page.text
     assert 'id="theme-toggle"' in page.text
-    assert 'id="currency-preset"' in page.text
-    assert 'id="fill-example"' in page.text
-    assert 'data-trip-length-days="7"' in page.text
-    assert 'id="remember-settings"' in page.text
-    assert 'id="provider-settings"' in page.text
-    assert 'option value="openai_compat"' in page.text
-    assert "Прогноз на цей день поки недоступний" in page.text
-    assert "Побудувати піший маршрут" in page.text
-    assert "google.com/maps/dir/" in page.text
-    assert "Деталі, джерела та перевірки" in page.text
-    assert "Житло поблизу" not in page.text
-    assert "Джерела:" not in page.text
+    assert 'id="workspace-pages"' in page.text
+    assert 'await import("/assets/js/app.js")' in page.text
+    assert auth_page.status_code == 200
+    assert 'id="login-form"' in auth_page.text
+    assert dashboard_page.status_code == 200
+    assert 'id="provider-settings"' in dashboard_page.text
+    assert 'id="account-provider-mode"' in dashboard_page.text
+    assert 'option value="openai_compat"' in dashboard_page.text
+    assert trips_page.status_code == 200
+    assert 'id="history-list"' in trips_page.text
+    assert new_trip_page.status_code == 200
+    assert 'id="currency-preset"' in new_trip_page.text
+    assert 'id="fill-example"' in new_trip_page.text
+    assert 'data-trip-length-days="7"' in new_trip_page.text
+    assert 'id="remember-settings"' in new_trip_page.text
+    assert detail_page.status_code == 200
+    assert 'id="job-result"' in detail_page.text
+    assert "Прогноз на цей день поки недоступний" in app_script.text
+    assert "Побудувати піший маршрут" in app_script.text
+    assert "Скопіювати план" in app_script.text
+    assert "Ліміт на день" in app_script.text
+    assert "google.com/maps/dir/" in app_script.text
+    assert "Деталі, джерела та перевірки" in app_script.text
+    assert "statusPollTimer = setInterval(() => { pollJob(jobId); }, 5000);" in app_script.text
+    assert "Житло поблизу" not in app_script.text
+    assert "Джерела:" not in app_script.text
+    assert app_script.status_code == 200
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/css")
     assert ".tw-antialiased" in response.text
@@ -156,6 +242,52 @@ def test_global_provider_mode_can_only_be_changed_by_configured_admin() -> None:
     assert regular_user_settings.json()["mode"] == "openai_compat"
     assert regular_user_settings.json()["is_admin"] is False
     assert forbidden_switch.status_code == 404
+
+
+def test_regular_account_can_override_global_provider_mode_for_new_jobs() -> None:
+    settings = Settings(
+        storage_backend="memory",
+        provider="mock",
+        app_admin_email="owner@example.com",
+        openai_compat_api_key="test-key-never-return-this",
+        input_cost_per_million_tokens="0.15",
+        output_cost_per_million_tokens="0.60",
+    )
+    with TestClient(create_app(settings)) as client:
+        admin_csrf = register(client, "owner@example.com")
+        global_mode = client.put(
+            "/api/v1/settings/provider",
+            json={"mode": "openai_compat"},
+            headers={"X-CSRF-Token": admin_csrf},
+        )
+        client.post(
+            "/api/v1/auth/logout",
+            headers={"X-CSRF-Token": admin_csrf},
+        )
+        account_csrf = register(client, "traveler@example.com")
+        inherited = client.get("/api/v1/settings/account-provider")
+        account_mode = client.put(
+            "/api/v1/settings/account-provider",
+            json={"mode": "mock"},
+            headers={"X-CSRF-Token": account_csrf},
+        )
+        global_after_override = client.get("/api/v1/settings/provider")
+        accepted = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": account_csrf},
+        )
+
+    assert global_mode.status_code == 200
+    assert inherited.json()["mode"] == "openai_compat"
+    assert inherited.json()["uses_global_default"] is True
+    assert account_mode.status_code == 200
+    assert account_mode.json()["mode"] == "mock"
+    assert account_mode.json()["uses_global_default"] is False
+    assert global_after_override.json()["mode"] == "openai_compat"
+    assert accepted.status_code == 202
+    assert accepted.json()["job"]["provider_mode"] == "mock"
+    assert "test-key-never-return-this" not in account_mode.text
 
 
 def test_admin_can_select_local_ollama_without_api_key_or_token_prices() -> None:
@@ -514,6 +646,8 @@ def test_worker_persists_result_and_emits_replayable_events(monkeypatch) -> None
     assert "event: progress" in events.text
     assert '"status": "generating"' in events.text
     assert '"status": "completed"' in events.text
+    assert events.headers["cache-control"] == "no-cache"
+    assert events.headers["x-accel-buffering"] == "no"
     assert replay_after_latest.text == ""
 
 
@@ -680,47 +814,56 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     trips = client.get("/trips")
     new_trip = client.get("/new")
     detail = client.get("/trips/00000000-0000-4000-8000-000000000001")
+    login_markup = client.get("/assets/pages/login.html").text
+    register_markup = client.get("/assets/pages/register.html").text
+    verify_markup = client.get("/assets/pages/verify-email.html").text
+    forgot_password_markup = client.get("/assets/pages/forgot-password.html").text
+    reset_password_markup = client.get("/assets/pages/reset-password.html").text
+    dashboard_markup = client.get("/assets/pages/dashboard.html").text
+    trips_markup = client.get("/assets/pages/trips.html").text
+    new_trip_markup = client.get("/assets/pages/new-trip.html").text
+    detail_markup = client.get("/assets/pages/trip-detail.html").text
+    app_script = client.get("/assets/js/app.js").text
     unknown_ui_page = client.get("/trips/not-a-job-id")
     specification = client.get("/openapi.json").json()
 
     assert page.status_code == login_page.status_code == 200
     assert register_page.status_code == verify_page.status_code == 200
     assert forgot_password_page.status_code == reset_password_page.status_code == 200
-    assert 'id="password-reset-request-form"' in forgot_password_page.text
-    assert 'id="password-reset-confirm-form"' in reset_password_page.text
+    assert 'id="password-reset-request-form"' in forgot_password_markup
+    assert 'id="password-reset-confirm-form"' in reset_password_markup
     assert dashboard.status_code == trips.status_code == new_trip.status_code == detail.status_code == 200
     assert unknown_ui_page.status_code == 404
     assert 'lang="uk"' in page.text
-    assert "Створити обліковий запис" in page.text
-    assert 'id="register-password-confirm"' in register_page.text
+    assert 'id="register-password-confirm"' in register_markup
     assert (
         'id="register-password" name="password" type="password" autocomplete="new-password" required minlength="6"'
-        in register_page.text
+        in register_markup
     )
-    assert "Щонайменше 6 символів" in register_page.text
-    assert "Підтвердьте електронну пошту" in verify_page.text
-    assert 'href="/register"' in login_page.text
-    assert 'href="/forgot-password"' in login_page.text
-    assert 'href="/login"' in register_page.text
+    assert "Щонайменше 6 символів" in register_markup
+    assert "Підтвердьте електронну пошту" in verify_markup
+    assert 'href="/register"' in login_markup
+    assert 'href="/forgot-password"' in login_markup
+    assert 'href="/login"' in register_markup
     assert "Мої подорожі" in page.text
-    assert 'data-view="dashboard"' in page.text
-    assert 'data-view="trips"' in page.text
-    assert 'data-view="new"' in page.text
-    assert 'data-view="detail"' in page.text
-    assert "EventSource" in page.text
-    assert "providerNames" in page.text
+    assert 'data-view="dashboard"' in dashboard_markup
+    assert 'data-view="trips"' in trips_markup
+    assert 'data-view="new"' in new_trip_markup
+    assert 'data-view="detail"' in detail_markup
+    assert "EventSource" in app_script
+    assert "providerNames" in app_script
     assert "innerHTML" not in page.text
-    assert "Маршрут — це рекомендації." in new_trip.text
-    assert "планувальник пропонує маршрут" not in new_trip.text
-    assert 'id="provider-mode"' in page.text
-    assert "планувальник пропонує маршрут" not in page.text
-    assert 'list="destination-options"' in new_trip.text
-    assert 'id="budget-summary"' in new_trip.text
-    assert 'id="preview-destination"' in new_trip.text
-    assert 'id="travel-style" name="travel_style"' in new_trip.text
-    assert 'id="accommodation-type" name="accommodation_type"' in new_trip.text
-    assert 'data-preference-field="interests"' in new_trip.text
-    assert 'id="google-maps-info"' in detail.text
+    assert "Маршрут — це рекомендації." in new_trip_markup
+    assert "планувальник пропонує маршрут" not in new_trip_markup
+    assert 'id="provider-mode"' in dashboard_markup
+    assert "планувальник пропонує маршрут" not in dashboard_markup
+    assert 'list="destination-options"' in new_trip_markup
+    assert 'id="budget-summary"' in new_trip_markup
+    assert 'id="preview-destination"' in new_trip_markup
+    assert 'id="travel-style" name="travel_style"' in new_trip_markup
+    assert 'id="accommodation-type" name="accommodation_type"' in new_trip_markup
+    assert 'data-preference-field="interests"' in new_trip_markup
+    assert 'id="google-maps-info"' in detail_markup
     assert 'id="check-service"' in page.text
     assert "X-Owner-ID" not in page.text
     assert specification["info"]["title"] == "TripPlanner AI — планування подорожей"

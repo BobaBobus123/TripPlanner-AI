@@ -1,0 +1,26 @@
+<section id="login-panel" data-auth-view="login" aria-labelledby="auth-title">
+              <h2 id="auth-title">Увійдіть до свого простору</h2>
+              <p class="hint">Після входу ваші плани й збережені подорожі будуть під рукою.</p>
+              <form id="login-form">
+                <div class="field-grid">
+                  <div class="field full">
+                    <label for="login-email">Електронна пошта</label>
+                    <input id="login-email" name="email" type="email" autocomplete="email" required maxlength="254">
+                  </div>
+                  <div class="field full">
+                    <label for="login-password">Пароль</label>
+                    <input id="login-password" name="password" type="password" autocomplete="current-password" required minlength="1" maxlength="128">
+                  </div>
+                  <div class="field full">
+                    <label for="demo-token">Токен доступу до демонстрації</label>
+                    <input id="demo-token" name="demo_token" type="password" autocomplete="off" maxlength="512">
+                    <p class="hint">Введіть токен, якщо його надав власник сервісу.</p>
+                  </div>
+                </div>
+                <div class="auth-form-actions">
+                  <button type="submit" class="button">Увійти</button>
+                  <a class="button secondary" href="/register" data-nav>Створити обліковий запис</a>
+                  <a class="button secondary" href="/forgot-password" data-nav>Забули пароль?</a>
+                </div>
+              </form>
+            </section>

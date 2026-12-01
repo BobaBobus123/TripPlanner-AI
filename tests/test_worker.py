@@ -53,6 +53,7 @@ class TrackingOrchestrator:
                     activities=[
                         ItineraryActivity(
                             place_name="Музей",
+                            time_block="flexible",
                             action="Огляньте доступну частину музейної експозиції.",
                             why_it_fits="Це відповідає культурним інтересам мандрівника.",
                             logistics="Перевірте маршрут і години роботи перед візитом.",

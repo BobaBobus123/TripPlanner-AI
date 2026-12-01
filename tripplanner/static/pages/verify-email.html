@@ -1,0 +1,17 @@
+<section id="verify-panel" data-auth-view="verify" aria-labelledby="verify-title" hidden>
+              <h2 id="verify-title">Підтвердьте електронну пошту</h2>
+              <p class="hint" id="verify-description">Відкрийте посилання з листа, а потім підтвердьте адресу кнопкою нижче.</p>
+              <div class="verify-actions">
+                <button type="button" class="button" id="verify-button">Підтвердити пошту</button>
+                <a class="button secondary" href="/login" data-nav>Перейти до входу</a>
+              </div>
+              <form id="resend-form">
+                <div class="field full verify-resend-field">
+                  <label for="resend-email">Не отримали лист?</label>
+                  <input id="resend-email" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="resend-help">
+                  <p class="hint" id="resend-help">Вкажіть пошту — надішлемо нове посилання, якщо обліковий запис очікує підтвердження.</p>
+                </div>
+                <button type="submit" class="button secondary verify-resend-button">Надіслати лист повторно</button>
+              </form>
+              <div id="development-verification" class="notice" hidden></div>
+            </section>

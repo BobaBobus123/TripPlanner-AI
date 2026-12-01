@@ -27,6 +27,10 @@ class TripPlannerStore(Protocol):
 
     async def set_provider_mode(self, mode: str) -> None: ...
 
+    async def get_account_provider_mode(self, user_id: str) -> str | None: ...
+
+    async def set_account_provider_mode(self, user_id: str, mode: str) -> None: ...
+
     async def register_user(self, email: str, password_hash: str) -> dict[str, Any] | None: ...
 
     async def get_user_by_email(self, email: str) -> dict[str, Any] | None: ...
@@ -172,6 +176,14 @@ class MemoryTripPlannerStore:
         with self._lock:
             self._settings["provider_mode"] = mode
 
+    async def get_account_provider_mode(self, user_id: str) -> str | None:
+        with self._lock:
+            return self._settings.get(f"account_provider_mode:{user_id}")
+
+    async def set_account_provider_mode(self, user_id: str, mode: str) -> None:
+        with self._lock:
+            self._settings[f"account_provider_mode:{user_id}"] = mode
+
     async def register_user(self, email: str, password_hash: str) -> dict[str, Any] | None:
         with self._lock:
             if any(user["email"] == email for user in self._users.values()):
@@ -201,6 +213,7 @@ class MemoryTripPlannerStore:
         with self._lock:
             if self._users.pop(user_id, None) is None:
                 return False
+            self._settings.pop(f"account_provider_mode:{user_id}", None)
             job_ids = {
                 job_id
                 for job_id, job in self._jobs.items()
@@ -740,6 +753,31 @@ class PostgresTripPlannerStore:
                 (mode,),
             )
 
+    async def get_account_provider_mode(self, user_id: str) -> str | None:
+        async with self._database.pool.connection() as connection:
+            row = await (
+                await connection.execute(
+                    """
+                    SELECT setting_value FROM app_settings
+                    WHERE setting_key = %s
+                    """,
+                    (f"account_provider_mode:{user_id}",),
+                )
+            ).fetchone()
+        return row["setting_value"] if row else None
+
+    async def set_account_provider_mode(self, user_id: str, mode: str) -> None:
+        async with self._database.pool.connection() as connection:
+            await connection.execute(
+                """
+                INSERT INTO app_settings (setting_key, setting_value, updated_at)
+                VALUES (%s, %s, now())
+                ON CONFLICT (setting_key) DO UPDATE
+                SET setting_value = EXCLUDED.setting_value, updated_at = now()
+                """,
+                (f"account_provider_mode:{user_id}", mode),
+            )
+
     async def register_user(self, email: str, password_hash: str) -> dict[str, Any] | None:
         from uuid import uuid4
 
@@ -779,6 +817,10 @@ class PostgresTripPlannerStore:
 
     async def delete_user(self, user_id: str) -> bool:
         async with self._database.pool.connection() as connection:
+            await connection.execute(
+                "DELETE FROM app_settings WHERE setting_key = %s",
+                (f"account_provider_mode:{user_id}",),
+            )
             row = await (
                 await connection.execute(
                     "DELETE FROM users WHERE id = %s::uuid RETURNING id",

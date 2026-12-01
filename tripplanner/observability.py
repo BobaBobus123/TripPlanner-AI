@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import re
+import sys
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -60,6 +61,14 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
         "job_stage_changed",
         {"job_id": "uuid", "stage": "stage"},
     ),
+    "Starting PostgreSQL job worker and connecting to database": (
+        "worker_starting",
+        {},
+    ),
+    "PostgreSQL job worker is ready and waiting for jobs": (
+        "worker_ready",
+        {},
+    ),
 }
 
 _SAFE_STAGES = {
@@ -110,36 +119,9 @@ class AllowlistedJsonlHandler(RotatingFileHandler):
         self.setFormatter(logging.Formatter("%(message)s"))
 
     def emit(self, record: logging.LogRecord) -> None:
-        if getattr(record, _SAFE_EVENT_JSONL, False):
-            super().emit(record)
-            return
-        event = _EVENTS.get(record.getMessage())
-        if event is None:
-            return
-        event_name, allowed_fields = event
-        payload: dict[str, Any] = {
-            "timestamp": datetime.fromtimestamp(
-                record.created, tz=timezone.utc
-            ).isoformat(),
-            "event": event_name,
-        }
-        for field, validator in allowed_fields.items():
-            value = getattr(record, field, None)
-            safe_value = self._validated_value(validator, value)
-            if safe_value is not None:
-                payload[field] = safe_value
-        message = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
-        safe_record = logging.LogRecord(
-            name=record.name,
-            level=record.levelno,
-            pathname=record.pathname,
-            lineno=record.lineno,
-            msg=message,
-            args=(),
-            exc_info=None,
-        )
-        setattr(safe_record, _SAFE_EVENT_JSONL, True)
-        super().emit(safe_record)
+        safe_record = _allowlisted_record(record)
+        if safe_record is not None:
+            super().emit(safe_record)
 
     @staticmethod
     def _validated_value(validator: str, value: Any) -> Any:
@@ -185,6 +167,48 @@ class AllowlistedJsonlHandler(RotatingFileHandler):
         return None
 
 
+class AllowlistedStreamHandler(logging.StreamHandler):
+    def __init__(self) -> None:
+        super().__init__(sys.stdout)
+        self.setFormatter(logging.Formatter("%(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        safe_record = _allowlisted_record(record)
+        if safe_record is not None:
+            super().emit(safe_record)
+
+
+def _allowlisted_record(record: logging.LogRecord) -> logging.LogRecord | None:
+    if getattr(record, _SAFE_EVENT_JSONL, False):
+        return record
+    event = _EVENTS.get(record.getMessage())
+    if event is None:
+        return None
+    event_name, allowed_fields = event
+    payload: dict[str, Any] = {
+        "timestamp": datetime.fromtimestamp(
+            record.created, tz=timezone.utc
+        ).isoformat(),
+        "event": event_name,
+    }
+    for field, validator in allowed_fields.items():
+        value = getattr(record, field, None)
+        safe_value = AllowlistedJsonlHandler._validated_value(validator, value)
+        if safe_value is not None:
+            payload[field] = safe_value
+    safe_record = logging.LogRecord(
+        name=record.name,
+        level=record.levelno,
+        pathname=record.pathname,
+        lineno=record.lineno,
+        msg=json.dumps(payload, ensure_ascii=True, separators=(",", ":")),
+        args=(),
+        exc_info=None,
+    )
+    setattr(safe_record, _SAFE_EVENT_JSONL, True)
+    return safe_record
+
+
 def install_jsonl_logging(settings: Settings) -> AllowlistedJsonlHandler:
     handler = AllowlistedJsonlHandler(
         settings.app_log_path,
@@ -195,6 +219,22 @@ def install_jsonl_logging(settings: Settings) -> AllowlistedJsonlHandler:
     return handler
 
 
+def install_stdout_logging() -> AllowlistedStreamHandler:
+    logger = logging.getLogger("tripplanner")
+    handler = AllowlistedStreamHandler()
+    logger.addHandler(handler)
+    logger.propagate = False
+    return handler
+
+
 def remove_jsonl_logging(handler: AllowlistedJsonlHandler) -> None:
     logging.getLogger("tripplanner").removeHandler(handler)
     handler.close()
+
+
+def remove_stdout_logging(handler: AllowlistedStreamHandler) -> None:
+    logger = logging.getLogger("tripplanner")
+    logger.removeHandler(handler)
+    handler.close()
+    if not logger.handlers:
+        logger.propagate = True

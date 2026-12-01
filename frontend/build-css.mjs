@@ -8,7 +8,7 @@ import tailwindcss from "tailwindcss";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePath = resolve(projectRoot, "frontend", "styles.scss");
-const outputPath = resolve(projectRoot, "tripplanner", "static", "app.css");
+const outputPath = resolve(projectRoot, "tripplanner", "static", "css", "styles.css");
 const configPath = resolve(projectRoot, "tailwind.config.cjs");
 const sassOutput = compile(sourcePath, { style: "compressed" }).css;
 const cssOutput = await postcss([

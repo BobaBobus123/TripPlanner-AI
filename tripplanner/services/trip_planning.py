@@ -25,9 +25,11 @@ class TripPlanningService:
         if not self._settings.ai_enabled:
             raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
         key = idempotency_key or str(uuid4())
-        provider_mode = await self._store.get_provider_mode(
-            self._settings.default_provider_mode
-        )
+        provider_mode = await self._store.get_account_provider_mode(owner_id)
+        if provider_mode is None:
+            provider_mode = await self._store.get_provider_mode(
+                self._settings.default_provider_mode
+            )
         if (
             provider_mode == "openai_compat"
             and not self._settings.openai_compat_available
