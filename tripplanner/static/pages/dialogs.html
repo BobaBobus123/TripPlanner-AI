@@ -14,3 +14,16 @@
           </div>
         </form>
       </dialog>
+
+        <dialog class="delete-account-dialog" id="delete-trip-dialog" aria-labelledby="delete-trip-title">
+          <form id="delete-trip-form">
+            <p class="eyebrow">ВИДАЛЕННЯ ПОДОРОЖІ</p>
+            <h2 id="delete-trip-title">Видалити маршрут?</h2>
+            <p class="hint">Маршрут і всі його версії буде видалено без можливості відновлення.</p>
+            <p class="provider-settings-status" id="delete-trip-status" role="status" aria-live="polite"></p>
+            <div class="dialog-actions">
+              <button type="button" class="button secondary" id="delete-trip-cancel">Залишити маршрут</button>
+              <button type="submit" class="button danger-button" id="delete-trip-submit">Видалити назавжди</button>
+            </div>
+          </form>
+        </dialog>

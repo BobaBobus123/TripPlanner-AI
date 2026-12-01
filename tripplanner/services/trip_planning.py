@@ -8,7 +8,7 @@ from tripplanner.ai.validation import validate_plan_draft
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, TripPlannerError
 from tripplanner.models import PlanEditRequest, PlanRequest, PlanResponse
-from tripplanner.storage.store import TripPlannerStore
+from tripplanner.storage.store import TERMINAL_JOB_STATUSES, TripPlannerStore
 
 
 class TripPlanningService:
@@ -85,6 +85,30 @@ class TripPlanningService:
 
     async def list_jobs(self, owner_id: str) -> list[dict[str, Any]]:
         return await self._store.list_jobs(owner_id)
+
+    async def create_variant(
+        self,
+        job_id: str,
+        owner_id: str,
+        idempotency_key: str | None,
+    ) -> tuple[dict[str, Any], bool]:
+        job = await self.get_job(job_id, owner_id)
+        if job["status"] != "completed" or job["plan_json"] is None:
+            raise TripPlannerError(ErrorCode.JOB_NOT_READY)
+        request_data = dict(job["request_json"])
+        request_data.pop("_provider_mode", None)
+        return await self.create_job(
+            owner_id,
+            PlanRequest.model_validate(request_data),
+            idempotency_key,
+        )
+
+    async def delete_job(self, job_id: str, owner_id: str) -> None:
+        result = await self._store.delete_job(job_id, owner_id)
+        if result is None:
+            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        if result != "deleted":
+            raise TripPlannerError(ErrorCode.JOB_NOT_READY)
 
     async def get_job(self, job_id: str, owner_id: str) -> dict[str, Any]:
         job = await self._store.get_job(job_id, owner_id)

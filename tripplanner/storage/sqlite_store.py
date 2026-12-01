@@ -738,6 +738,22 @@ class SQLiteTripPlannerStore:
             ).fetchall()
             return [self._job_with_plan(row["id"]) for row in rows]
 
+    async def delete_job(self, job_id: str, user_id: str) -> str | None:
+        with self._lock, self._transaction():
+            row = self._connection.execute(
+                "SELECT status FROM jobs WHERE id = ? AND user_id = ?",
+                (job_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["status"] not in TERMINAL_JOB_STATUSES:
+                return row["status"]
+            self._connection.execute(
+                "DELETE FROM jobs WHERE id = ? AND user_id = ?",
+                (job_id, user_id),
+            )
+            return "deleted"
+
     async def get_job_events(self, job_id: str, after_id: int) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._connection.execute(

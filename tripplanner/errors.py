@@ -25,6 +25,7 @@ class ErrorCode(StrEnum):
     DAILY_BUDGET_EXCEEDED = "daily_budget_exceeded"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     PLAN_VERSION_CONFLICT = "plan_version_conflict"
+    JOB_NOT_READY = "job_not_ready"
     INTERNAL = "internal"
 
 
@@ -94,6 +95,11 @@ ERROR_CATALOG: dict[ErrorCode, tuple[int, str, bool]] = {
     ErrorCode.PLAN_VERSION_CONFLICT: (
         409,
         "План уже змінено. Оновіть сторінку та повторіть редагування.",
+        False,
+    ),
+    ErrorCode.JOB_NOT_READY: (
+        409,
+        "Дочекайтеся завершення створення маршруту, перш ніж виконувати цю дію.",
         False,
     ),
     ErrorCode.INTERNAL: (500, "Сталася неочікувана помилка.", False),

@@ -403,6 +403,7 @@ def create_app(
     @app.get("/reset-password", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
     @app.get("/trips", include_in_schema=False)
+    @app.get("/account", include_in_schema=False)
     @app.get("/new", include_in_schema=False)
     async def ui_page():
         return index_page()
@@ -832,6 +833,36 @@ def create_app(
     ) -> dict[str, Any]:
         job = await trip_planning_service.get_job(str(job_id), user["id"])
         return {"job": serialize_job(job)}
+
+    @app.post(
+        "/api/v1/jobs/{job_id}/variants",
+        status_code=202,
+        response_model=JobCreatedResponse,
+        summary="Створити новий варіант маршруту",
+    )
+    async def create_job_variant(
+        job_id: UUID,
+        response: Response,
+        user: dict[str, Any] = Depends(require_user),
+        idempotency_key: str | None = Header(
+            default=None, alias="Idempotency-Key", min_length=1, max_length=128
+        ),
+    ) -> dict[str, Any]:
+        job, created = await trip_planning_service.create_variant(
+            str(job_id), user["id"], idempotency_key
+        )
+        response.headers["Location"] = f"/api/v1/jobs/{job['id']}"
+        return {"job": serialize_job(job), "created": created}
+
+    @app.delete(
+        "/api/v1/jobs/{job_id}",
+        status_code=204,
+        summary="Видалити завершений маршрут і його версії",
+    )
+    async def delete_job(
+        job_id: UUID, user: dict[str, Any] = Depends(require_user)
+    ) -> None:
+        await trip_planning_service.delete_job(str(job_id), user["id"])
 
     @app.put(
         "/api/v1/jobs/{job_id}/plan",

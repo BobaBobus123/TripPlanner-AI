@@ -3,6 +3,26 @@
                 <div><p class="eyebrow">ВАША ІСТОРІЯ</p><h2>Мої подорожі</h2></div>
                 <a class="button small" href="/new" data-nav>＋ Нова подорож</a>
               </div>
-              <div class="list-toolbar"><p id="trips-summary">Завантажуємо список…</p></div>
+              <div class="list-toolbar">
+                <p id="trips-summary">Завантажуємо список…</p>
+                <div class="trip-filters">
+                  <label class="sr-only" for="trip-search">Пошук за напрямком</label>
+                  <input id="trip-search" type="search" placeholder="Знайти подорож" autocomplete="off">
+                  <label class="sr-only" for="trip-status-filter">Фільтр за статусом</label>
+                  <select id="trip-status-filter">
+                    <option value="">Усі статуси</option>
+                    <option value="queued">У черзі</option>
+                    <option value="preparing">Підготовка</option>
+                    <option value="generating">Створення маршруту</option>
+                    <option value="validating">Перевірка плану</option>
+                    <option value="cancel_requested">Скасування</option>
+                    <option value="completed">Готово</option>
+                    <option value="failed">Помилка</option>
+                    <option value="cancelled">Скасовано</option>
+                    <option value="interrupted">Перервано</option>
+                  </select>
+                </div>
+              </div>
+              <p class="hint trip-list-empty" id="trip-list-empty" hidden></p>
               <div class="trip-list" id="history-list"></div>
             </section>
