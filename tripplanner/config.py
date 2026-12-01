@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     email_backend: Literal["development", "smtp"] = "development"
     email_from: str | None = None
     public_base_url: AnyHttpUrl = "http://127.0.0.1:8000"
+    nominatim_base_url: AnyHttpUrl = "https://nominatim.openstreetmap.org"
     email_verification_ttl_minutes: int = Field(default=30, ge=5, le=1440)
     password_reset_ttl_minutes: int = Field(default=15, ge=5, le=60)
     smtp_host: str | None = None

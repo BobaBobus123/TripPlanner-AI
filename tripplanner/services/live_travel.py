@@ -1,5 +1,7 @@
 import asyncio
 import math
+import re
+import time
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -22,8 +24,19 @@ from tripplanner.services.city_guides import (
 
 
 class LiveTravelService:
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        nominatim_base_url: str = "https://nominatim.openstreetmap.org",
+    ) -> None:
         self._transport = transport
+        self._nominatim_base_url = nominatim_base_url.rstrip("/")
+        self._nominatim_lock = asyncio.Lock()
+        self._nominatim_last_request: float | None = None
+        self._geocode_cache: dict[
+            str, tuple[float, dict[str, Any] | None]
+        ] = {}
 
     async def search_destinations(self, query: str) -> list[str]:
         query = query.strip()
@@ -33,7 +46,12 @@ class LiveTravelService:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(2.0),
                 transport=self._transport,
-                headers={"User-Agent": "TripPlanner-AI/1.0"},
+                headers={
+                    "User-Agent": (
+                        "TripPlanner-AI/1.0 "
+                        "(https://github.com/BobaBobus123/TripPlanner-AI)"
+                    )
+                },
             ) as client:
                 results = await self._search_geocoding(client, query, count=8)
 
@@ -54,11 +72,16 @@ class LiveTravelService:
     async def collect(self, request: PlanRequest) -> LiveTravelInfo:
         guides = city_guide_places(request.destination)
         try:
-            async with asyncio.timeout(8.0):
+            async with asyncio.timeout(12.0):
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(5.0),
                     transport=self._transport,
-                    headers={"User-Agent": "TripPlanner-AI/1.0"},
+                    headers={
+                        "User-Agent": (
+                            "TripPlanner-AI/1.0 "
+                            "(https://github.com/BobaBobus123/TripPlanner-AI)"
+                        )
+                    },
                 ) as client:
                     location = await self._geocode(client, request.destination)
                     if location is None:
@@ -119,6 +142,8 @@ class LiveTravelService:
 
         places = _merge_places(guides, attractions)
         sources = ["Offline guide"] if guides else []
+        if location.get("geocoder") == "nominatim":
+            sources.append("© OpenStreetMap contributors (Nominatim)")
         if weather_ok:
             sources.append("Open-Meteo")
         if attractions or accommodations:
@@ -144,42 +169,123 @@ class LiveTravelService:
     async def _geocode(
         self, client: httpx.AsyncClient, destination: str
     ) -> dict[str, Any] | None:
-        try:
-            result = await self._search_geocoding(client, destination, count=1)
-            if not result:
-                return None
-            raw_latitude = result[0].get("latitude")
-            raw_longitude = result[0].get("longitude")
-            if (
-                isinstance(raw_latitude, bool)
-                or isinstance(raw_longitude, bool)
-                or not isinstance(raw_latitude, (int, float))
-                or not isinstance(raw_longitude, (int, float))
-            ):
-                return None
-            latitude = float(raw_latitude)
-            longitude = float(raw_longitude)
-            country_code = result[0].get("country_code")
-            if (
-                not math.isfinite(latitude)
-                or not math.isfinite(longitude)
-                or not -90 <= latitude <= 90
-                or not -180 <= longitude <= 180
-            ):
-                return None
+        cache_key = destination.strip().casefold()
+        cached, location = self._cached_geocode(cache_key)
+        if cached:
+            return location
+
+        coordinates = _coordinates_from_query(destination)
+        if coordinates is not None:
             return {
-                "latitude": latitude,
-                "longitude": longitude,
-                "country_code": (
-                    country_code.upper()
-                    if isinstance(country_code, str)
-                    and len(country_code) == 2
-                    and country_code.isalpha()
-                    else None
-                ),
+                "latitude": coordinates[0],
+                "longitude": coordinates[1],
+                "country_code": None,
             }
+
+        try:
+            results = await self._search_geocoding(
+                client, destination, count=8
+            )
         except (httpx.HTTPError, KeyError, TypeError, ValueError, OverflowError):
+            results = []
+
+        location = _open_meteo_location(results)
+        if location is not None:
+            self._store_geocode(cache_key, location, ttl_seconds=86400)
+            return location
+
+        return await self._nominatim_geocode(client, destination, cache_key)
+
+    def _cached_geocode(
+        self, cache_key: str
+    ) -> tuple[bool, dict[str, Any] | None]:
+        entry = self._geocode_cache.get(cache_key)
+        if entry is None:
+            return False, None
+        expires_at, location = entry
+        if expires_at <= time.monotonic():
+            del self._geocode_cache[cache_key]
+            return False, None
+        return True, dict(location) if location is not None else None
+
+    def _store_geocode(
+        self,
+        cache_key: str,
+        location: dict[str, Any] | None,
+        *,
+        ttl_seconds: int,
+    ) -> None:
+        if len(self._geocode_cache) >= 512:
+            self._geocode_cache.pop(next(iter(self._geocode_cache)))
+        self._geocode_cache[cache_key] = (
+            time.monotonic() + ttl_seconds,
+            dict(location) if location is not None else None,
+        )
+
+    async def _nominatim_geocode(
+        self,
+        client: httpx.AsyncClient,
+        destination: str,
+        cache_key: str,
+    ) -> dict[str, Any] | None:
+        async with self._nominatim_lock:
+            cached, location = self._cached_geocode(cache_key)
+            if cached:
+                return location
+            loop = asyncio.get_running_loop()
+            if self._nominatim_last_request is not None:
+                delay = 1.0 - (loop.time() - self._nominatim_last_request)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            self._nominatim_last_request = loop.time()
+            try:
+                response = await client.get(
+                    f"{self._nominatim_base_url}/search",
+                    params={
+                        "q": destination,
+                        "format": "jsonv2",
+                        "limit": 1,
+                        "addressdetails": 1,
+                    },
+                    headers={"Accept-Language": _geocoding_language(destination)},
+                )
+                response.raise_for_status()
+                results = response.json()
+            except (httpx.HTTPError, TypeError, ValueError):
+                return None
+
+        if not isinstance(results, list) or not results:
+            self._store_geocode(cache_key, None, ttl_seconds=300)
             return None
+        result = results[0]
+        if not isinstance(result, dict):
+            self._store_geocode(cache_key, None, ttl_seconds=300)
+            return None
+        try:
+            latitude = float(result["lat"])
+            longitude = float(result["lon"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            self._store_geocode(cache_key, None, ttl_seconds=300)
+            return None
+        if not _valid_coordinates(latitude, longitude):
+            self._store_geocode(cache_key, None, ttl_seconds=300)
+            return None
+        address = result.get("address")
+        country_code = address.get("country_code") if isinstance(address, dict) else None
+        location = {
+            "latitude": latitude,
+            "longitude": longitude,
+            "country_code": (
+                country_code.upper()
+                if isinstance(country_code, str)
+                and len(country_code) == 2
+                and country_code.isalpha()
+                else None
+            ),
+            "geocoder": "nominatim",
+        }
+        self._store_geocode(cache_key, location, ttl_seconds=86400)
+        return location
 
     @staticmethod
     async def _search_geocoding(
@@ -189,7 +295,12 @@ class LiveTravelService:
             raise ValueError("Invalid geocoding tool arguments")
         response = await client.get(
             "https://geocoding-api.open-meteo.com/v1/search",
-            params={"name": query, "count": count, "language": "en", "format": "json"},
+            params={
+                "name": query,
+                "count": count,
+                "language": _geocoding_language(query),
+                "format": "json",
+            },
         )
         response.raise_for_status()
         payload = response.json()
@@ -655,3 +766,70 @@ def _validate_coordinates(latitude: float, longitude: float) -> None:
         or not -180 <= numeric_longitude <= 180
     ):
         raise ValueError("Invalid latitude or longitude")
+
+
+def _valid_coordinates(latitude: float, longitude: float) -> bool:
+    try:
+        _validate_coordinates(latitude, longitude)
+    except ValueError:
+        return False
+    return True
+
+
+def _coordinates_from_query(destination: str) -> tuple[float, float] | None:
+    match = re.fullmatch(
+        r"\s*([+-]?\d{1,2}(?:\.\d+)?)\s*[,;]\s*"
+        r"([+-]?\d{1,3}(?:\.\d+)?)\s*",
+        destination,
+    )
+    if match is None:
+        return None
+    latitude, longitude = float(match.group(1)), float(match.group(2))
+    if not _valid_coordinates(latitude, longitude):
+        return None
+    return latitude, longitude
+
+
+def _geocoding_language(query: str) -> str:
+    if any(character in query.casefold() for character in "іїєґ"):
+        return "uk"
+    if any("\u0400" <= character <= "\u04ff" for character in query):
+        return "ru"
+    return "en"
+
+
+def _open_meteo_location(
+    results: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    for result in results:
+        feature_code = result.get("feature_code")
+        if isinstance(feature_code, str) and not feature_code.startswith("PPL"):
+            continue
+        raw_latitude = result.get("latitude")
+        raw_longitude = result.get("longitude")
+        if (
+            isinstance(raw_latitude, bool)
+            or isinstance(raw_longitude, bool)
+            or not isinstance(raw_latitude, (int, float))
+            or not isinstance(raw_longitude, (int, float))
+        ):
+            continue
+        try:
+            latitude, longitude = float(raw_latitude), float(raw_longitude)
+        except OverflowError:
+            continue
+        if not _valid_coordinates(latitude, longitude):
+            continue
+        country_code = result.get("country_code")
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+            "country_code": (
+                country_code.upper()
+                if isinstance(country_code, str)
+                and len(country_code) == 2
+                and country_code.isalpha()
+                else None
+            ),
+        }
+    return None

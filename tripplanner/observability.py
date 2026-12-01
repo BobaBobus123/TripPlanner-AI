@@ -55,7 +55,7 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
     ),
     "Unhandled request failure": (
         "unhandled_request_failure",
-        {"exception_type": "exception_type"},
+        {"request_id": "uuid", "exception_type": "exception_type"},
     ),
     "Job stage changed": (
         "job_stage_changed",

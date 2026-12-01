@@ -223,7 +223,9 @@ def create_app(
     }
     provider = providers[app_settings.default_provider_mode]
     daily_budget = DailyBudget(app_settings, repository)
-    live_travel_service = LiveTravelService()
+    live_travel_service = LiveTravelService(
+        nominatim_base_url=str(app_settings.nominatim_base_url)
+    )
     google_maps_service = GoogleMapsService(app_settings.google_maps_api_key)
     provider_semaphore = asyncio.Semaphore(
         app_settings.max_concurrent_ai_requests
