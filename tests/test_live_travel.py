@@ -143,7 +143,7 @@ def test_currency_conversion_uses_country_currency_and_reference_rate() -> None:
 
 def test_offline_city_guide_survives_geocoding_failure() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.host == "geocoding-api.open-meteo.com"
+        del request
         return httpx.Response(503)
 
     service = LiveTravelService(httpx.MockTransport(handler))
@@ -160,6 +160,53 @@ def test_offline_city_guide_survives_geocoding_failure() -> None:
 
     assert "Offline guide" in info.sources
     assert any(place.name == "Вишеград" for place in info.attractions)
+
+
+def test_offline_city_coordinates_allow_daily_weather_when_geocoding_fails() -> None:
+    trip_start = date.today() + timedelta(days=1)
+    trip_end = trip_start + timedelta(days=2)
+    dates = [
+        (trip_start + timedelta(days=offset)).isoformat()
+        for offset in range(3)
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(503)
+        if request.url.host == "api.open-meteo.com":
+            assert request.url.params["latitude"] == "49.8397"
+            assert request.url.params["longitude"] == "24.0297"
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": dates,
+                        "weather_code": [1, 3, 61],
+                        "temperature_2m_max": [4, 5, 6],
+                        "temperature_2m_min": [-1, 0, 1],
+                        "precipitation_probability_max": [0, 10, 70],
+                    }
+                },
+            )
+        return httpx.Response(503)
+
+    info = asyncio.run(
+        LiveTravelService(httpx.MockTransport(handler)).collect(
+            PlanRequest(
+                destination="Львів",
+                start_date=trip_start,
+                end_date=trip_end,
+                currency="UAH",
+                budget=12000,
+                traveler_count=2,
+            )
+        )
+    )
+
+    assert [day.date.isoformat() for day in info.weather] == dates
+    assert info.latitude == 49.8397
+    assert info.longitude == 24.0297
+    assert "Open-Meteo" in info.sources
 
 
 def test_invalid_weather_data_uses_offline_fallback() -> None:

@@ -9,7 +9,25 @@ from tripplanner.config import Settings
 from tripplanner.main import create_app
 from tripplanner.models import ItineraryActivity, ItineraryDay, PlanResponse
 from tripplanner.storage.store import MemoryTripPlannerStore
-from tripplanner.worker import JobWorker
+from tripplanner.worker import JobWorker, _configure_worker_event_loop_policy
+
+
+def test_worker_uses_selector_event_loop_policy_on_windows(monkeypatch) -> None:
+    policy = object()
+    configured = []
+    monkeypatch.setattr("tripplanner.worker.sys.platform", "win32")
+    monkeypatch.setattr(
+        "tripplanner.worker.asyncio.WindowsSelectorEventLoopPolicy",
+        lambda: policy,
+    )
+    monkeypatch.setattr(
+        "tripplanner.worker.asyncio.set_event_loop_policy",
+        configured.append,
+    )
+
+    _configure_worker_event_loop_policy()
+
+    assert configured == [policy]
 
 
 class TrackingOrchestrator:

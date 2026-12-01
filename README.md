@@ -137,9 +137,14 @@ Neon — варіант безкоштовного PostgreSQL для навча�
 4. У першому терміналі запустіть API, у другому — worker:
 
 ```powershell
-uvicorn tripplanner.main:app --host 127.0.0.1 --port 8000
-python -m tripplanner.worker
+# Термінал 1: HTTP-сервер
+.\.venv311\Scripts\python.exe -m uvicorn tripplanner.main:app --host 127.0.0.1 --port 8000
+
+# Термінал 2: фоновий обробник задач
+.\.venv311\Scripts\python.exe -m tripplanner.worker
 ```
+
+Термінал worker залишається зайнятим — це нормально: процес працює у фоні й чекає на нові задачі. Після підключення з’явиться повідомлення `PostgreSQL job worker is ready and waiting for jobs`; готовий маршрут з’явиться у браузері, а не в терміналі worker. Під час обробки worker виводить етапи задачі. Якщо повідомлення про готовність не з’явилося, перевірте помилки підключення, `DATABASE_URL` і доступність PostgreSQL.
 
 Для production додайте `APP_ENV=production` і `SESSION_COOKIE_SECURE=true` та передавайте `DATABASE_URL` у secret manager платформи. Окремо перевірте бюджет і правила зберігання даних у провайдера.
 

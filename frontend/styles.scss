@@ -210,6 +210,8 @@
       .result-day-heading { display: grid; align-content: start; gap: 8px; }
       .result-day-number { width: fit-content; padding: 5px 9px; border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: .72rem; font-weight: 750; }
       .result-day h3 { margin: 0; font-size: 1.08rem; line-height: 1.35; text-transform: capitalize; }
+      .day-weather { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.45; }
+      .day-route-link { width: fit-content; color: var(--green-dark); font-size: .82rem; font-weight: 700; }
       .result-activities { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: itinerary-step; }
       .result-activities li { position: relative; min-height: 38px; padding: 2px 0 2px 38px; color: var(--ink); font-size: .9rem; line-height: 1.6; overflow-wrap: anywhere; counter-increment: itinerary-step; }
       .result-activities li::before { position: absolute; top: 0; left: 0; display: grid; width: 26px; height: 26px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--canvas); color: var(--muted); content: counter(itinerary-step); font-size: .72rem; font-weight: 750; }
@@ -226,6 +228,13 @@
       .plan-fact span { color: var(--muted); font-size: .7rem; }
       .plan-fact strong { color: var(--ink); font-size: .92rem; line-height: 1.35; overflow-wrap: anywhere; }
       .plan-origin { margin: 0; color: var(--muted); font-size: .78rem; }
+      .plan-disclaimer { margin: -7px 0 16px; color: var(--muted); font-size: .78rem; }
+      .plan-details { margin: 18px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+      .plan-details summary { padding: 14px 16px; color: var(--green-dark); cursor: pointer; font-size: .9rem; font-weight: 700; }
+      .plan-details-content { display: grid; gap: 14px; padding: 0 16px 16px; color: var(--muted); font-size: .84rem; line-height: 1.55; }
+      .plan-details-content section h4 { margin: 0 0 5px; color: var(--ink); font-size: .86rem; }
+      .plan-details-content ul { margin: 0; padding-left: 20px; }
+      .plan-details-content a { color: var(--green-dark); font-weight: 650; }
       .plan-tips { display: grid; gap: 5px; margin: -5px 0 17px; padding-left: 20px; color: var(--muted); font-size: .8rem; line-height: 1.5; }
       .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
       .progress-card[data-state="completed"] > .section-heading,

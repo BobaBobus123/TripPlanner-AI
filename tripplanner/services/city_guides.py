@@ -69,6 +69,13 @@ CITY_ALIASES = {
     "lviv": ("lviv", "львів", "львов"),
 }
 
+CITY_LOCATIONS: dict[str, tuple[float, float, str]] = {
+    "prague": (50.0755, 14.4378, "CZ"),
+    "barcelona": (41.3874, 2.1686, "ES"),
+    "krakow": (50.0647, 19.9450, "PL"),
+    "lviv": (49.8397, 24.0297, "UA"),
+}
+
 
 def city_guide_places(destination: str) -> list[LivePlace]:
     normalized_destination = _normalize(destination)
@@ -79,6 +86,14 @@ def city_guide_places(destination: str) -> list[LivePlace]:
                 for name, category, _ in CITY_GUIDES[city]
             ]
     return []
+
+
+def city_guide_location(destination: str) -> tuple[float, float, str] | None:
+    normalized_destination = _normalize(destination)
+    for city, aliases in CITY_ALIASES.items():
+        if any(_normalize(alias) in normalized_destination for alias in aliases):
+            return CITY_LOCATIONS[city]
+    return None
 
 
 def city_guide_activity(destination: str, place_name: str) -> str | None:

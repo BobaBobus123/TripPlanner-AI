@@ -15,7 +15,10 @@ from tripplanner.models import (
     PlanRequest,
     WeatherDay,
 )
-from tripplanner.services.city_guides import city_guide_places
+from tripplanner.services.city_guides import (
+    city_guide_location,
+    city_guide_places,
+)
 
 
 class LiveTravelService:
@@ -59,10 +62,18 @@ class LiveTravelService:
                 ) as client:
                     location = await self._geocode(client, request.destination)
                     if location is None:
-                        return LiveTravelInfo(
-                            attractions=guides,
-                            sources=["Offline guide"] if guides else [],
-                        )
+                        guide_location = city_guide_location(request.destination)
+                        if guide_location is None:
+                            return LiveTravelInfo(
+                                attractions=guides,
+                                sources=["Offline guide"] if guides else [],
+                            )
+                        latitude, longitude, country_code = guide_location
+                        location = {
+                            "latitude": latitude,
+                            "longitude": longitude,
+                            "country_code": country_code,
+                        }
 
                     latitude = location["latitude"]
                     longitude = location["longitude"]
