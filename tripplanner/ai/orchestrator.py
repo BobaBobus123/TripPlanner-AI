@@ -91,7 +91,7 @@ class PlanOrchestrator:
             if cached_data is not None:
                 try:
                     cached_draft = PlanDraft.model_validate(cached_data)
-                    validate_plan_draft(cached_draft, request)
+                    validate_plan_draft(cached_draft, request, live_info)
                 except (ValidationError, TripPlannerError) as exc:
                     await self._cache_store.delete_plan_cache(owner_id, cache_key)
                     logger.warning(
@@ -128,7 +128,9 @@ class PlanOrchestrator:
                 if on_stage is not None:
                     await on_stage("validating", "Перевіряємо дати, структуру та логіку плану.")
                 draft = PlanDraft.model_validate_json(completion.content)
-                validate_plan_draft(draft, request)
+                validate_plan_draft(
+                    draft, request, live_info, require_structured=True
+                )
             except ProviderFailure as exc:
                 if self._fallback_provider is not None and exc.code in {
                     ErrorCode.INVALID_OUTPUT,
@@ -154,11 +156,14 @@ class PlanOrchestrator:
                     raise
                 feedback = (
                     "domain_validation_failed: return all requested dates in order; "
-                    "use 2 or 3 different activities per day; include each required "
-                    "missing_data label exactly once; use null costs and include "
+                    "use exactly 3 activities per day for trips up to 7 days and "
+                    "exactly 2 for longer trips; include each required "
+                    "missing_data label exactly once; set daily_budget_limit and "
+                    "estimated_cost to null; include "
                     "budget_estimates when current costs are not verified; do not copy "
                     "the same full set of activities to another date; do not invent "
-                    "named places when no verified place data is provided."
+                    "named places when no verified place data is provided; use "
+                    "structured activity objects with exact verified place_name values."
                 )
                 if attempt == 1:
                     if self._fallback_provider is not None:
@@ -239,7 +244,19 @@ class PlanOrchestrator:
             )
         completion = await self._fallback_provider.generate(request, "")
         draft = PlanDraft.model_validate_json(completion.content)
-        validate_plan_draft(draft, request)
+        expected_dates = {
+            request.start_date + timedelta(days=offset)
+            for offset in range((request.end_date - request.start_date).days + 1)
+        }
+        if live_info and expected_dates.issubset({day.date for day in live_info.weather}):
+            draft.missing_data = [
+                item for item in draft.missing_data if item != "live_weather"
+            ]
+        if live_info and live_info.budget_conversion:
+            draft.missing_data = [
+                item for item in draft.missing_data if item != "currency_conversion"
+            ]
+        validate_plan_draft(draft, request, live_info)
         logger.warning(
             "AI plan replaced with deterministic fallback",
             extra={"reason": reason, "fallback_model": completion.model},
@@ -256,9 +273,21 @@ class PlanOrchestrator:
         source: Literal["main", "fallback", "cache", "mock", "ollama", "recorded"],
     ) -> PlanResponse:
         draft.live_info = live_info
-        if live_info and live_info.weather:
+        for day, allocation in zip(
+            draft.days, request.daily_budget_allocations, strict=True
+        ):
+            day.daily_budget_limit = allocation
+        expected_dates = {
+            request.start_date + timedelta(days=offset)
+            for offset in range((request.end_date - request.start_date).days + 1)
+        }
+        if live_info and expected_dates.issubset({day.date for day in live_info.weather}):
             draft.missing_data = [
                 item for item in draft.missing_data if item != "live_weather"
+            ]
+        if live_info and live_info.budget_conversion:
+            draft.missing_data = [
+                item for item in draft.missing_data if item != "currency_conversion"
             ]
         return PlanResponse(
             id=str(uuid4()),
@@ -270,6 +299,7 @@ class PlanOrchestrator:
             budget=request.budget,
             traveler_count=request.traveler_count,
             days=draft.days,
+            travel_tips=draft.travel_tips,
             missing_data=draft.missing_data,
             live_info=draft.live_info,
             source=source,

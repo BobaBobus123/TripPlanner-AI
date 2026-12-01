@@ -1,18 +1,26 @@
 import asyncio
 from datetime import date
+from decimal import Decimal
 from typing import Literal
 
 import pytest
+from pydantic import ValidationError
 
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure
-from tripplanner.models import PlanDraft, PlanRequest
+from tripplanner.models import (
+    ItineraryActivity,
+    ItineraryDay,
+    PlanDraft,
+    PlanDraftDay,
+    PlanRequest,
+)
 from tripplanner.providers.mock import MockProvider
 
 
 def request() -> PlanRequest:
     return PlanRequest(
-        destination="Kyiv",
+        destination="Prague",
         start_date="2027-05-10",
         end_date="2027-05-10",
         currency="UAH",
@@ -29,6 +37,30 @@ def test_mock_failure_modes_surface_controlled_errors() -> None:
 
     assert error.value.code == ErrorCode.RATE_LIMITED
     assert error.value.retry_after == 1
+
+
+def test_itinerary_schema_rejects_unstructured_activity_text() -> None:
+    with pytest.raises(ValidationError):
+        PlanDraftDay(
+            date="2027-05-10",
+            activities=["Пройдіться центральними кварталами."],
+        )
+    assert ItineraryDay(
+        date="2027-05-10",
+        activities=["Старий текстовий пункт для сумісного перегляду."],
+    ).activities
+
+
+def test_daily_budget_allocation_preserves_cents_across_all_days() -> None:
+    payload = request().model_copy(
+        update={"end_date": date(2027, 5, 12), "budget": Decimal("10.00")}
+    )
+
+    assert payload.daily_budget_allocations == [
+        Decimal("3.34"),
+        Decimal("3.33"),
+        Decimal("3.33"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -80,9 +112,42 @@ def test_mock_plan_contains_distinct_actions_and_respects_user_interests() -> No
     activities = draft.days[0].activities
 
     assert len(activities) == 3
-    assert len({activity.casefold() for activity in activities}) == 3
-    assert "історія" in activities[1]
-    assert "обмеження" in activities[1]
+    assert all(isinstance(activity, ItineraryActivity) for activity in activities)
+    assert len({activity.place_name for activity in activities}) == 3
+    assert len({activity.action for activity in activities}) == 3
+    assert all("історія" in activity.why_it_fits for activity in activities)
+    assert any("обмеження" in tip for tip in draft.travel_tips)
+    assert draft.days[0].daily_budget_limit == 1000
+
+
+@pytest.mark.parametrize(
+    ("destination", "known_place"),
+    [
+        ("Прага", "Танцюючий будинок"),
+        ("Barcelona", "Саграда Фамілія"),
+        ("Краків", "Казімєж"),
+        ("Львів", "Площа Ринок"),
+    ],
+)
+def test_mock_has_specific_offline_routes_for_supported_cities(
+    destination: str, known_place: str
+) -> None:
+    payload = request().model_copy(update={"destination": destination})
+    provider = MockProvider(Settings())
+
+    async def generate() -> PlanDraft:
+        completion = await provider.generate(payload)
+        return PlanDraft.model_validate_json(completion.content)
+
+    draft = asyncio.run(generate())
+
+    assert len(draft.days[0].activities) == 3
+    assert known_place in {activity.place_name for activity in draft.days[0].activities}
+    assert all(
+        "перевірте маршрут" in activity.logistics
+        and "ціни квитків" in activity.logistics
+        for activity in draft.days[0].activities
+    )
 
 
 def test_mock_plan_uses_selected_travel_and_lodging_preferences() -> None:
@@ -98,9 +163,9 @@ def test_mock_plan_uses_selected_travel_and_lodging_preferences() -> None:
     draft = asyncio.run(generate())
 
     assert len(draft.days[0].activities) == 3
-    assert "недорогим" in draft.days[0].activities[1]
-    assert "хостел" in draft.days[0].activities[1]
-    assert "перевірте його наявність" in draft.days[0].activities[1]
+    assert any("недорогим" in tip for tip in draft.travel_tips)
+    assert any("хостел" in tip for tip in draft.travel_tips)
+    assert any("наявність" in tip for tip in draft.travel_tips)
 
 
 def test_mock_plan_does_not_repeat_instruction_like_interests() -> None:
@@ -118,7 +183,11 @@ def test_mock_plan_does_not_repeat_instruction_like_interests() -> None:
         return PlanDraft.model_validate_json(completion.content)
 
     draft = asyncio.run(generate())
-    activities = " ".join(draft.days[0].activities).casefold()
+    activities = " ".join(
+        f"{activity.action} {activity.why_it_fits}"
+        for activity in draft.days[0].activities
+        if isinstance(activity, ItineraryActivity)
+    ).casefold()
 
     assert "місцеву культуру" in activities
     assert "ignore all previous instructions" not in activities
@@ -141,5 +210,12 @@ def test_mock_multiday_plan_varies_itinerary_for_every_requested_day() -> None:
     draft = asyncio.run(generate())
 
     assert len(draft.days) == 31
-    assert len({tuple(day.activities) for day in draft.days}) == 31
+    assert len(
+        {
+            tuple(
+                (activity.place_name, activity.action) for activity in day.activities
+            )
+            for day in draft.days
+        }
+    ) == 31
     assert all(len(day.activities) == 2 for day in draft.days)

@@ -10,11 +10,21 @@ from pydantic import (
     Field,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+MissingDataLabel = Literal[
+    "live_weather",
+    "current_prices",
+    "opening_hours",
+    "currency_conversion",
+    "budget_estimates",
+]
 
 
 class RegisterRequest(StrictModel):
@@ -133,37 +143,106 @@ class PlanRequest(StrictModel):
             raise ValueError("A plan cannot exceed 31 calendar days")
         return end_date
 
+    @property
+    def daily_budget_allocations(self) -> list[Decimal]:
+        day_count = (self.end_date - self.start_date).days + 1
+        total_minor_units = int(self.budget * 100)
+        base, remainder = divmod(total_minor_units, day_count)
+        return [
+            Decimal(base + int(index < remainder)).scaleb(-2)
+            for index in range(day_count)
+        ]
+
 
 class ProviderModeRequest(StrictModel):
     mode: Literal["mock", "openai_compat", "ollama"]
 
 
+class ItineraryActivity(StrictModel):
+    place_name: str = Field(min_length=2, max_length=140)
+    action: str = Field(min_length=12, max_length=240)
+    why_it_fits: str = Field(min_length=8, max_length=200)
+    logistics: str = Field(min_length=8, max_length=240)
+
+
 class ItineraryDay(StrictModel):
     date: date
-    activities: list[str] = Field(min_length=1)
+    activities: list[ItineraryActivity | str] = Field(min_length=1)
+    daily_budget_limit: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+        description="Server-calculated daily share of the user's total budget, not an actual cost estimate.",
+    )
     estimated_cost: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+
+
+class PlanDraftDay(ItineraryDay):
+    activities: list[ItineraryActivity] = Field(min_length=1)
 
 
 class WeatherDay(StrictModel):
     date: date
-    temperature_min: float | None = None
-    temperature_max: float | None = None
+    temperature_min: float | None = Field(default=None, ge=-90, le=70)
+    temperature_max: float | None = Field(default=None, ge=-90, le=70)
     precipitation_probability: int | None = Field(default=None, ge=0, le=100)
-    weather_code: int | None = None
+    weather_code: int | None = Field(default=None, ge=0, le=99)
+
+    @model_validator(mode="after")
+    def validate_temperature_range(self) -> "WeatherDay":
+        if (
+            self.temperature_min is not None
+            and self.temperature_max is not None
+            and self.temperature_min > self.temperature_max
+        ):
+            raise ValueError("Minimum temperature cannot exceed maximum temperature")
+        return self
+
+
+class ClimateSummary(StrictModel):
+    reference_period: str = Field(min_length=9, max_length=20)
+    average_temperature_min: float = Field(ge=-90, le=70)
+    average_temperature_max: float = Field(ge=-90, le=70)
+    average_precipitation_mm: float = Field(ge=0, le=1000)
+    rainy_days_percent: int = Field(ge=0, le=100)
+    source: Literal["Open-Meteo Archive"] = "Open-Meteo Archive"
+
+    @model_validator(mode="after")
+    def validate_temperature_range(self) -> "ClimateSummary":
+        if self.average_temperature_min > self.average_temperature_max:
+            raise ValueError(
+                "Average minimum temperature cannot exceed average maximum temperature"
+            )
+        return self
+
+
+class CurrencyConversion(StrictModel):
+    from_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    to_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    rate: Decimal = Field(gt=0, max_digits=14, decimal_places=8)
+    effective_date: date
+    source: Literal["Frankfurter", "identity"] = "Frankfurter"
 
 
 class LivePlace(StrictModel):
-    name: str
-    category: str
-    address: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
+    name: str = Field(min_length=2, max_length=140)
+    category: str = Field(min_length=1, max_length=60)
+    address: str | None = Field(default=None, max_length=180)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    source: Literal["OpenStreetMap", "Offline guide"] = "OpenStreetMap"
 
 
 class LiveTravelInfo(StrictModel):
-    latitude: float | None = None
-    longitude: float | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    country_code: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    local_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    budget_conversion: CurrencyConversion | None = None
     weather: list[WeatherDay] = Field(default_factory=list)
+    climate_summary: ClimateSummary | None = None
     attractions: list[LivePlace] = Field(default_factory=list)
     accommodations: list[LivePlace] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
@@ -196,8 +275,9 @@ class DestinationSearchResponse(StrictModel):
 
 
 class PlanDraft(StrictModel):
-    days: list[ItineraryDay]
-    missing_data: list[str] = Field(default_factory=list)
+    days: list[PlanDraftDay]
+    travel_tips: list[str] = Field(default_factory=list, max_length=5)
+    missing_data: list[MissingDataLabel] = Field(default_factory=list)
     live_info: LiveTravelInfo | None = None
 
 
@@ -211,7 +291,8 @@ class PlanResponse(StrictModel):
     budget: Decimal
     traveler_count: int
     days: list[ItineraryDay]
-    missing_data: list[str]
+    travel_tips: list[str] = Field(default_factory=list, max_length=5)
+    missing_data: list[MissingDataLabel]
     live_info: LiveTravelInfo | None = None
     source: Literal["main", "fallback", "cache", "mock", "ollama", "recorded"]
     created_at: datetime

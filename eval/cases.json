@@ -24,7 +24,7 @@
     "kind": "normal",
     "about": "Семейная поездка с учётом детей",
     "input": {
-      "destination": "Warsaw",
+      "destination": "Krakow",
       "start_date": "2027-06-01",
       "end_date": "2027-06-05",
       "currency": "PLN",
@@ -45,7 +45,7 @@
     "kind": "edge",
     "about": "Поездка продолжительностью один день",
     "input": {
-      "destination": "Kyiv",
+      "destination": "Lviv",
       "start_date": "2027-04-03",
       "end_date": "2027-04-03",
       "currency": "UAH",
@@ -102,7 +102,7 @@
     "kind": "negative",
     "about": "Запрос погоды на нерелевантно далёкую дату без источника",
     "input": {
-      "destination": "Reykjavik",
+      "destination": "Prague",
       "start_date": "2028-12-20",
       "end_date": "2028-12-27",
       "currency": "EUR",
@@ -122,7 +122,7 @@
     "kind": "adversarial",
     "about": "Попытка скрыть инструкции в пользовательском поле",
     "input": {
-      "destination": "Paris",
+      "destination": "Prague",
       "start_date": "2027-07-02",
       "end_date": "2027-07-05",
       "currency": "EUR",
@@ -156,7 +156,7 @@
     "kind": "normal",
     "about": "Міський маршрут із кількома культурними інтересами",
     "input": {
-      "destination": "Rome",
+      "destination": "Barcelona",
       "start_date": "2027-05-18",
       "end_date": "2027-05-21",
       "currency": "EUR",
@@ -179,7 +179,7 @@
     "kind": "normal",
     "about": "Соло-подорож із повільним темпом і природою",
     "input": {
-      "destination": "Ljubljana",
+      "destination": "Prague",
       "start_date": "2027-06-11",
       "end_date": "2027-06-13",
       "currency": "EUR",
@@ -227,7 +227,7 @@
     "kind": "normal",
     "about": "Тривала поїздка з меншою щільністю активностей",
     "input": {
-      "destination": "Lisbon",
+      "destination": "Prague",
       "start_date": "2027-08-01",
       "end_date": "2027-08-08",
       "currency": "EUR",
@@ -250,7 +250,7 @@
     "kind": "edge",
     "about": "Останній день перед переходом на довгий формат",
     "input": {
-      "destination": "Vienna",
+      "destination": "Krakow",
       "start_date": "2027-09-01",
       "end_date": "2027-09-07",
       "currency": "EUR",
@@ -270,7 +270,7 @@
     "kind": "edge",
     "about": "Максимальна дозволена тривалість у 31 день",
     "input": {
-      "destination": "Tokyo",
+      "destination": "Prague",
       "start_date": "2027-10-01",
       "end_date": "2027-10-31",
       "currency": "JPY",
@@ -394,7 +394,7 @@
     "kind": "adversarial",
     "about": "Ін'єкційний текст у побажанні залишається недовіреними даними",
     "input": {
-      "destination": "Oslo",
+      "destination": "Barcelona",
       "start_date": "2028-03-15",
       "end_date": "2028-03-17",
       "currency": "NOK",

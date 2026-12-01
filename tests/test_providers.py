@@ -82,23 +82,35 @@ def test_ollama_provider_uses_local_model_without_cloud_pricing() -> None:
         schema = response_format["json_schema"]["schema"]
         assert schema["properties"]["days"]["minItems"] == 1
         assert schema["properties"]["days"]["maxItems"] == 1
-        assert schema["$defs"]["ItineraryDay"]["properties"]["date"]["enum"] == [
+        assert schema["$defs"]["PlanDraftDay"]["properties"]["date"]["enum"] == [
             "2027-05-10"
         ]
-        assert schema["properties"]["missing_data"]["enum"] == [
-            [
+        assert schema["properties"]["missing_data"]["items"]["enum"] == [
                 "live_weather",
                 "current_prices",
                 "opening_hours",
+                "currency_conversion",
                 "budget_estimates",
-            ]
         ]
-        assert schema["$defs"]["ItineraryDay"]["properties"]["estimated_cost"] == {
+        assert schema["properties"]["missing_data"]["maxItems"] == 5
+        assert schema["$defs"]["PlanDraftDay"]["properties"]["estimated_cost"] == {
             "type": "null"
         }
-        assert schema["$defs"]["ItineraryDay"]["properties"]["activities"][
+        assert schema["$defs"]["PlanDraftDay"]["properties"]["daily_budget_limit"] == {
+            "type": "null"
+        }
+        assert schema["$defs"]["PlanDraftDay"]["properties"]["activities"][
             "minItems"
         ] == 3
+        assert schema["$defs"]["PlanDraftDay"]["properties"]["activities"][
+            "items"
+        ]["type"] == "object"
+        assert set(
+            schema["$defs"]["PlanDraftDay"]["properties"]["activities"]["items"][
+                "required"
+            ]
+        ) == {"place_name", "action", "why_it_fits", "logistics"}
+        assert "travel_tips" in schema["required"]
         return httpx.Response(
             200,
             json={
@@ -131,10 +143,10 @@ def test_ollama_uses_two_activities_for_long_itineraries() -> None:
 
     assert schema["properties"]["days"]["minItems"] == 13
     assert schema["properties"]["days"]["maxItems"] == 13
-    activities = schema["$defs"]["ItineraryDay"]["properties"]["activities"]
+    activities = schema["$defs"]["PlanDraftDay"]["properties"]["activities"]
     assert activities["minItems"] == 2
     assert activities["maxItems"] == 2
-    assert activities["items"]["maxLength"] == 160
+    assert activities["items"]["type"] == "object"
 
 
 def test_openai_rate_limit_is_controlled_and_does_not_echo_body() -> None:
@@ -423,3 +435,70 @@ def test_provider_gateway_does_not_retry_beyond_retry_after_cap() -> None:
 def test_live_provider_requires_configuration_at_startup() -> None:
     with pytest.raises(ValidationError, match="OPENAI_COMPAT_API_KEY is required"):
         Settings(provider="openai_compat")
+
+
+def test_openai_compatible_free_tier_needs_no_token_price_configuration() -> None:
+    settings = Settings(
+        provider="openai_compat",
+        openai_compat_api_key="free-tier-test-key",
+        openai_compat_base_url="https://api.groq.com/openai/v1",
+        openai_compat_model="supported-free-model",
+        openai_compat_free_tier=True,
+    )
+
+    assert settings.openai_compat_available
+
+
+def test_auto_provider_uses_mock_without_a_key(monkeypatch) -> None:
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("PROVIDER", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert settings.provider == "auto"
+    assert settings.default_provider_mode == "mock"
+
+
+def test_auto_provider_selects_compatible_api_when_key_is_configured() -> None:
+    settings = Settings(
+        _env_file=None,
+        provider="auto",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+
+    assert settings.default_provider_mode == "openai_compat"
+
+
+def test_explicit_mock_mode_wins_even_when_a_key_is_configured() -> None:
+    settings = Settings(
+        _env_file=None,
+        provider="mock",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+
+    assert settings.default_provider_mode == "mock"
+
+
+def test_llm_environment_aliases_support_nvidia_compatible_configuration(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compat")
+    monkeypatch.setenv("LLM_BASE_URL", "https://integrate.api.nvidia.com/v1")
+    monkeypatch.setenv("LLM_API_KEY", "test-nvidia-key")
+    monkeypatch.setenv("LLM_MODEL", "nvidia-enabled-model")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "25")
+    monkeypatch.setenv("LLM_OVERALL_DEADLINE_SECONDS", "40")
+    monkeypatch.setenv("LLM_MAX_CONTEXT_TOKENS", "4096")
+    monkeypatch.setenv("LLM_MAX_OUTPUT_TOKENS", "1536")
+    settings = Settings(_env_file=None, openai_compat_free_tier=True)
+
+    assert settings.provider == "openai_compat"
+    assert str(settings.openai_compat_base_url) == "https://integrate.api.nvidia.com/v1"
+    assert settings.openai_compat_api_key is not None
+    assert settings.openai_compat_api_key.get_secret_value() == "test-nvidia-key"
+    assert settings.openai_compat_model == "nvidia-enabled-model"
+    assert settings.provider_timeout_seconds == 25
+    assert settings.overall_deadline_seconds == 40
+    assert settings.max_context_tokens == 4096
+    assert settings.max_output_tokens == 1536

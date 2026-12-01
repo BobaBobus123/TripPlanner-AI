@@ -25,7 +25,9 @@ class JobWorker:
     ) -> None:
         self._store = store
         self._orchestrator = orchestrator
-        self._orchestrators = orchestrators or {settings.provider: orchestrator}
+        self._orchestrators = orchestrators or {
+            settings.default_provider_mode: orchestrator
+        }
         self._settings = settings
         self._worker_id = str(uuid4())
 
@@ -47,7 +49,9 @@ class JobWorker:
         job_id = job["id"]
         user_id = job["user_id"]
         request_data = dict(job["request_json"])
-        provider_mode = request_data.pop("_provider_mode", self._settings.provider)
+        provider_mode = request_data.pop(
+            "_provider_mode", self._settings.default_provider_mode
+        )
         orchestrator = self._orchestrators.get(provider_mode)
         if orchestrator is None:
             await self._store.update_job(
@@ -173,7 +177,7 @@ async def run_postgres_worker(settings: Settings) -> None:
 
         await initialize_schema(database)
         store = PostgresTripPlannerStore(database)
-        await store.initialize_provider_mode(settings.provider)
+        await store.initialize_provider_mode(settings.default_provider_mode)
         providers = {
             mode: create_provider(settings, mode)
             for mode in ("mock", "ollama", "openai_compat")
@@ -218,7 +222,7 @@ async def run_postgres_worker(settings: Settings) -> None:
         }
         await JobWorker(
             store,
-            orchestrators[settings.provider],
+            orchestrators[settings.default_provider_mode],
             settings,
             orchestrators=orchestrators,
         ).run()
