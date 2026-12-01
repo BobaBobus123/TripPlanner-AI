@@ -204,17 +204,17 @@ INDEX_HTML = """<!doctype html>
 
               <section class="card provider-settings" id="provider-settings" aria-labelledby="provider-settings-title" hidden>
                 <div class="section-heading">
-                  <h2 id="provider-settings-title">Глобальний режим AI</h2>
+                  <h2 id="provider-settings-title">Режим планування</h2>
                   <span class="status-pill" id="provider-mode-pill"></span>
                 </div>
-                <p class="provider-settings-copy">Режим застосовується до нових подорожей для всього застосунку. Ollama працює локально без оплати за токени; хмарний OpenAI API може тарифікувати запити. Уже створені завдання завершуються в початковому режимі.</p>
+                  <p class="provider-settings-copy">Оберіть генератор для нових подорожей. Уже створені плани режим не змінить.</p>
                 <div class="provider-controls" id="provider-controls" hidden>
                   <div class="provider-control">
                     <label for="provider-mode">Генератор плану</label>
                     <select id="provider-mode">
-                      <option value="mock">Демонстраційний mock — без виклику AI API</option>
-                      <option value="ollama">Ollama — локальна модель, без оплати за токени</option>
-                      <option value="openai_compat">OpenAI API — використовується ключ із сервера</option>
+                      <option value="mock">Шаблонний план · без AI API</option>
+                      <option value="ollama">Ollama · локальна AI-модель</option>
+                      <option value="openai_compat">Хмарна AI-модель</option>
                     </select>
                   </div>
                   <button type="button" class="button" id="save-provider-mode">Зберегти режим</button>
@@ -256,15 +256,9 @@ INDEX_HTML = """<!doctype html>
             <section class="page-view" id="new-trip-page" data-view="new" hidden>
               <div class="new-page-heading">
                 <div class="new-page-copy">
-                  <p class="eyebrow">НОВА ПОДОРОЖ</p>
-                  <h2 id="new-trip-title" tabindex="-1">План подорожі під ваш ритм</h2>
-                  <p>Три короткі кроки — напрямок, ваші вподобання і перевірка перед створенням.</p>
-                  <div class="journey-meta" aria-label="Планування у три кроки">
-                    <span>3 кроки</span><span>≈ 2 хвилини</span><span>Можна змінити перед запуском</span>
-                  </div>
+                  <h2 id="new-trip-title" tabindex="-1">Сплануйте свою подорож</h2>
                 </div>
                 <aside class="trip-preview" aria-label="Попередній підсумок подорожі">
-                  <p class="preview-kicker">ВАША ПОЇЗДКА</p>
                   <h3 id="preview-destination">Куди вирушимо?</h3>
                   <p class="preview-origin" id="preview-origin">Місце виїзду можна додати</p>
                   <div class="preview-facts">
@@ -274,7 +268,7 @@ INDEX_HTML = """<!doctype html>
                   </div>
                 </aside>
               </div>
-              <p class="plan-disclaimer"><strong>Важливо:</strong> планувальник пропонує маршрут та ідеї, але не бронює квитки чи житло й не підтверджує ціни, наявність або години роботи. Погода надходить від Open-Meteo, місця — з OpenStreetMap. У live-режимі побажання передаються налаштованій AI-моделі; сайт не підключений до чату Copilot.</p>
+              <p class="plan-disclaimer">Маршрут — це рекомендації. Квитки й житло не бронюються, ціни потрібно перевірити.</p>
               <section class="card new-trip-form-card" aria-labelledby="form-title">
                 <h2 id="form-title">Деталі подорожі</h2>
                 <ol class="steps" aria-label="Кроки створення плану">
@@ -293,6 +287,10 @@ INDEX_HTML = """<!doctype html>
                   <section class="step-panel" data-step="1" aria-labelledby="trip-title">
                     <h3 id="trip-title">1. Куди й коли ви їдете?</h3>
                     <p class="hint">Оберіть напрямок зі списку або введіть вручну. Бюджет вкажіть загальний на всіх мандрівників.</p>
+                    <div class="example-fill">
+                      <button type="button" class="button secondary" id="fill-example">Заповнити приклад: Львів</button>
+                      <p class="hint" id="example-status" role="status" aria-live="polite">Приклад можна змінити перед створенням плану.</p>
+                    </div>
                     <div class="field-grid">
                       <div class="field full">
                         <label for="destination">Місто або напрямок</label>
@@ -464,7 +462,7 @@ INDEX_HTML = """<!doctype html>
               </div>
               <section class="card progress-card" id="job-progress" aria-labelledby="progress-title" data-state="queued">
                 <div class="section-heading">
-                  <h2 id="progress-title">Стан плану</h2>
+                  <h2 id="progress-title">Створюємо маршрут</h2>
                   <span class="status-pill" id="detail-status"></span>
                 </div>
                 <div class="job-summary">
@@ -479,7 +477,6 @@ INDEX_HTML = """<!doctype html>
                   <li data-stage="completed">Готовий</li>
                 </ol>
                 <div class="actions">
-                  <span class="hint">Можна залишити цю сторінку — стан збережеться.</span>
                   <button type="button" class="button secondary" id="cancel-job">Скасувати створення</button>
                 </div>
                 <div class="job-result" id="job-result" aria-live="polite"></div>
@@ -737,6 +734,52 @@ INDEX_HTML = """<!doctype html>
           previewBudget.textContent = "Бюджет на людину —";
         }
       }
+
+      document.querySelector("#fill-example").addEventListener("click", () => {
+        const start = new Date();
+        start.setDate(start.getDate() + 1);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 2);
+        const dateInputValue = (value) => {
+          const localDate = new Date(value.getTime() - value.getTimezoneOffset() * 60000);
+          return localDate.toISOString().slice(0, 10);
+        };
+        fields.destination.value = "Львів";
+        fields.origin.value = "Київ";
+        fields.start_date.value = dateInputValue(start);
+        fields.end_date.value = dateInputValue(end);
+        fields.budget.value = "12000";
+        fields.currency.value = "UAH";
+        fields.traveler_count.value = "2";
+        fields.interests.value = "Архітектура\\nМісцева кухня";
+        fields.constraints.value = "Без тривалих піших маршрутів";
+        fields.travel_style.value = "balanced";
+        fields.accommodation_type.value = "hostel";
+        document.querySelector("#weather-required").checked = false;
+        for (const field of [
+          fields.destination,
+          fields.origin,
+          fields.start_date,
+          fields.end_date,
+          fields.budget,
+          fields.currency,
+          fields.traveler_count,
+          fields.interests,
+          fields.constraints,
+        ]) {
+          field.dispatchEvent(new Event("input", {bubbles: true}));
+          field.dispatchEvent(new Event("change", {bubbles: true}));
+        }
+        currencyPreset.value = "UAH";
+        updateDateRange();
+        updateBudgetSummary();
+        updatePreferenceCounters();
+        syncPreferenceButtons("interests");
+        syncPreferenceButtons("constraints");
+        if (rememberSettings.checked) savePlanPreferences();
+        document.querySelector("#example-status").textContent =
+          "Приклад Львова заповнено. Перевірте дати, бюджет і побажання перед надсиланням.";
+      });
 
       function syncCurrencyPreset() {
         const code = fields.currency.value.trim().toUpperCase();
@@ -1186,7 +1229,7 @@ INDEX_HTML = """<!doctype html>
           } else if (settings.is_admin && !settings.available_modes.includes("openai_compat")) {
             message.textContent = settings.available_modes.includes("ollama")
               ? "Ollama доступна локально без API-ключа. Для хмарного OpenAI API додайте його ключ і актуальні ціни токенів у .env."
-              : "OpenAI API поки недоступний: додайте OPENAI_COMPAT_API_KEY та актуальні INPUT_COST_PER_MILLION_TOKENS і OUTPUT_COST_PER_MILLION_TOKENS у .env. Не вставляйте ключ у браузер.";
+              : "OpenAI-сумісний API недоступний: додайте ключ і вкажіть ціни токенів або OPENAI_COMPAT_FREE_TIER=true для free-tier у .env. Не вставляйте ключ у браузер.";
           } else if (settings.is_admin) {
             const model = settings.model ? ` Модель: ${settings.model}.` : "";
             message.textContent = `${modeName} діє для нових завдань у всьому застосунку.${model}`;
@@ -1442,12 +1485,14 @@ INDEX_HTML = """<!doctype html>
         panel.dataset.state = job.status;
         document.querySelector("#detail-title").textContent = job.destination || "Подорож";
         document.querySelector("#detail-dates").textContent = formattedTripDates(job);
+        document.querySelector("#progress-title").textContent =
+          job.status === "completed" ? "Ваш план" : "Створюємо маршрут";
         const providerMode = job.provider_mode || "mock";
         const providerPill = document.querySelector("#detail-provider-mode");
         const providerNames = {
-          mock: "Демо-генератор: mock",
-          ollama: "Локальна модель Ollama",
-          openai_compat: "OpenAI-сумісна модель"
+          mock: "Шаблон",
+          ollama: "Ollama",
+          openai_compat: "Хмарна модель"
         };
         providerPill.textContent = providerNames[providerMode] || "Генератор: невідомий режим";
         providerPill.dataset.status = providerMode === "mock" ? "queued" : "completed";
@@ -1888,7 +1933,7 @@ INDEX_HTML = """<!doctype html>
         return title;
       }
 
-      function createLivePlaceList(places) {
+      function createLivePlaceList(places, destination) {
         const list = document.createElement("ul");
         if (!places || !places.length) {
           const item = document.createElement("li");
@@ -1910,21 +1955,112 @@ INDEX_HTML = """<!doctype html>
             mapLink.rel = "noopener noreferrer";
             mapLink.textContent = "Відкрити на мапі ↗";
             item.append(document.createElement("br"), mapLink);
+          } else {
+            const mapLink = document.createElement("a");
+            mapLink.className = "live-map-link";
+            mapLink.href = `https://www.openstreetmap.org/search?query=${encodeURIComponent(
+              `${place.name} ${destination}`
+            )}`;
+            mapLink.target = "_blank";
+            mapLink.rel = "noopener noreferrer";
+            mapLink.textContent = "Знайти на мапі ↗";
+            item.append(document.createElement("br"), mapLink);
           }
           list.append(item);
         }
         return list;
       }
 
+      function activityEditorText(activity) {
+        if (typeof activity === "string") return activity;
+        return [
+          activity.place_name,
+          activity.action,
+          activity.why_it_fits,
+          activity.logistics
+        ].filter(Boolean).join(" — ");
+      }
+
       function displayPlan(plan, target, jobId) {
         const title = document.createElement("h2");
-        title.textContent = `Ваш план подорожі: ${plan.destination}`;
+        title.className = "plan-section-title";
+        title.textContent = "Ваш маршрут";
         target.replaceChildren(title);
+
+        const sourceNames = {
+          main: "Створено AI-моделлю",
+          ollama: "Створено Ollama",
+          fallback: "Перевірений резервний маршрут",
+          cache: "Збережений результат",
+          mock: "Офлайн-маршрут із довідника",
+          recorded: "Записаний приклад"
+        };
+        const overview = document.createElement("section");
+        overview.className = "plan-overview";
+        overview.setAttribute("aria-label", "Підсумок плану");
+        const source = document.createElement("span");
+        source.className = "plan-source";
+        source.textContent = sourceNames[plan.source] || "Джерело плану не вказане";
+        overview.append(source);
+
+        const facts = document.createElement("div");
+        facts.className = "plan-facts";
+        const dayCount = plan.days.length;
+        const travelerCount = Number(plan.traveler_count);
+        const pluralRules = new Intl.PluralRules("uk");
+        const dayLabel = {
+          one: "день",
+          few: "дні",
+          many: "днів",
+          other: "днів"
+        }[pluralRules.select(dayCount)];
+        const travelerLabel = {
+          one: "мандрівник",
+          few: "мандрівники",
+          many: "мандрівників",
+          other: "мандрівників"
+        }[pluralRules.select(travelerCount)];
+        const addFact = (label, value) => {
+          const fact = document.createElement("div");
+          fact.className = "plan-fact";
+          const caption = document.createElement("span");
+          caption.textContent = label;
+          const detail = document.createElement("strong");
+          detail.textContent = value;
+          fact.append(caption, detail);
+          facts.append(fact);
+        };
+        addFact("Тривалість", `${dayCount} ${dayLabel}`);
+        addFact("Мандрівники", `${travelerCount} ${travelerLabel}`);
+        addFact("Бюджет на всіх", `${formatAmount(Number(plan.budget))} ${plan.currency}`);
+        addFact(
+          "На людину",
+          `≈ ${formatAmount(Number(plan.budget) / travelerCount)} ${plan.currency}`
+        );
+        overview.append(facts);
+        if (plan.origin) {
+          const origin = document.createElement("p");
+          origin.className = "plan-origin";
+          origin.textContent = `Виїзд із ${plan.origin}`;
+          overview.append(origin);
+        }
+        target.append(overview);
+        if (plan.travel_tips && plan.travel_tips.length) {
+          const tips = document.createElement("ul");
+          tips.className = "plan-tips";
+          for (const tip of plan.travel_tips) {
+            const item = document.createElement("li");
+            item.textContent = tip;
+            tips.append(item);
+          }
+          target.append(tips);
+        }
+
         const actions = document.createElement("div");
         actions.className = "plan-actions";
         const editButton = document.createElement("button");
         editButton.type = "button";
-        editButton.className = "button secondary small";
+        editButton.className = "button small";
         editButton.textContent = "Редагувати маршрут";
         editButton.addEventListener("click", () => {
           renderPlanEditor(plan, jobId, actions);
@@ -1936,68 +2072,35 @@ INDEX_HTML = """<!doctype html>
         historyButton.addEventListener("click", () => {
           void loadPlanHistory(plan, jobId, actions);
         });
+        historyButton.setAttribute("aria-label", "Переглянути попередні версії плану");
         const markdownLink = document.createElement("a");
         markdownLink.className = "button secondary small";
         markdownLink.href = `/api/v1/jobs/${encodeURIComponent(jobId)}/export?format=markdown`;
-        markdownLink.textContent = "Завантажити Markdown";
+        markdownLink.textContent = "Markdown";
         const jsonLink = document.createElement("a");
         jsonLink.className = "button secondary small";
         jsonLink.href = `/api/v1/jobs/${encodeURIComponent(jobId)}/export?format=json`;
-        jsonLink.textContent = "Завантажити JSON";
+        jsonLink.textContent = "JSON";
         const printButton = document.createElement("button");
         printButton.type = "button";
         printButton.className = "button secondary small";
-        printButton.textContent = "Друк";
+        printButton.textContent = "Друкувати";
         printButton.addEventListener("click", () => window.print());
         actions.append(editButton, historyButton, markdownLink, jsonLink, printButton);
         target.append(actions);
 
-        const badges = document.createElement("div");
-        badges.className = "badges";
-        const sourceNames = {
-          main: "Результат OpenAI-сумісної AI-моделі",
-          ollama: "Локальна модель Ollama",
-          fallback: "Шаблонний резервний план (не з Ollama)",
-          cache: "Із кешу",
-          mock: "Демонстраційний режим (mock)",
-          recorded: "Збережений приклад (recorded)"
-        };
-        const source = document.createElement("span");
-        source.className = "badge";
-        source.textContent = sourceNames[plan.source] || "Джерело не вказане";
-        badges.append(source);
-        const version = document.createElement("span");
-        version.className = "badge";
-        version.textContent = `Версія плану: ${plan.version || 1}`;
-        badges.append(version);
-        const budget = document.createElement("span");
-        budget.className = "badge";
-        budget.textContent = `Бюджет: ${plan.budget} ${plan.currency}`;
-        badges.append(budget);
-        if (plan.origin) {
-          const origin = document.createElement("span");
-          origin.className = "badge";
-          origin.textContent = `Виїзд із: ${plan.origin}`;
-          badges.append(origin);
-        }
-        const perTravelerBudget = document.createElement("span");
-        perTravelerBudget.className = "badge";
-        perTravelerBudget.textContent =
-          `Ліміт на людину: ≈ ${formatAmount(Number(plan.budget) / plan.traveler_count)} ${plan.currency}`;
-        badges.append(perTravelerBudget);
-        target.append(badges);
-
         if (plan.missing_data && plan.missing_data.length) {
           const warning = document.createElement("p");
           warning.className = "warning";
-          warning.textContent = "Увага: для цього плану не підтверджено актуальність таких даних: "
+          warning.textContent = "Перевірте перед поїздкою: "
             + plan.missing_data.map((item) => ({
               live_weather: "погода",
               current_prices: "поточні ціни",
               opening_hours: "години роботи",
-              budget_estimates: "оцінки витрат"
+              budget_estimates: "оцінки витрат",
+              currency_conversion: "курс обміну валюти"
             }[item] || item)).join(", ")
-            + ". Перевірте їх перед подорожжю.";
+            + ".";
           target.append(warning);
         }
 
@@ -2027,6 +2130,22 @@ INDEX_HTML = """<!doctype html>
               item.append(date, document.createTextNode(`${temperature}${rain}`));
               weatherList.append(item);
             }
+            if (live.climate_summary) {
+              const reference = live.climate_summary;
+              const item = document.createElement("li");
+              item.textContent = `Кліматична норма ${reference.reference_period}: `
+                + `${reference.average_temperature_min}–${reference.average_temperature_max}°C, `
+                + `${reference.average_precipitation_mm} мм опадів у середньому. Це історична довідка, не прогноз.`;
+              weatherList.append(item);
+            }
+          } else if (live.climate_summary) {
+            const reference = live.climate_summary;
+            const item = document.createElement("li");
+            item.textContent = `Кліматична норма ${reference.reference_period}: `
+              + `${reference.average_temperature_min}–${reference.average_temperature_max}°C, `
+              + `${reference.average_precipitation_mm} мм опадів у середньому; `
+              + `${reference.rainy_days_percent}% днів із дощем. Це не прогноз на дати поїздки.`;
+            weatherList.append(item);
           } else {
             const item = document.createElement("li");
             item.textContent = "Прогноз недоступний для цих дат. Перевірте погоду перед виїздом.";
@@ -2037,14 +2156,26 @@ INDEX_HTML = """<!doctype html>
           const attractionsCard = document.createElement("article");
           attractionsCard.className = "live-card";
           attractionsCard.append(createLiveCardTitle("↗ Цікаві місця"));
-          attractionsCard.append(createLivePlaceList(live.attractions));
+          attractionsCard.append(createLivePlaceList(live.attractions, plan.destination));
 
           const stayCard = document.createElement("article");
           stayCard.className = "live-card";
           stayCard.append(createLiveCardTitle("⌂ Житло поблизу"));
-          stayCard.append(createLivePlaceList(live.accommodations));
+          stayCard.append(createLivePlaceList(live.accommodations, plan.destination));
 
           liveInfo.append(weatherCard, attractionsCard, stayCard);
+          if (live.budget_conversion) {
+            const conversion = document.createElement("p");
+            conversion.className = "live-source";
+            const rateDescription = live.budget_conversion.source === "identity"
+              ? "без обміну валюти"
+              : `за курсом ${live.budget_conversion.source} від ${live.budget_conversion.effective_date}`;
+            conversion.textContent = `Бюджет у місцевій валюті: `
+              + `${formatAmount(Number(live.budget_conversion.amount))} `
+              + `${live.budget_conversion.to_currency} ${rateDescription}. `
+              + `Це конвертація бюджету, а не ціни на квитки чи житло.`;
+            liveInfo.append(conversion);
+          }
           const source = document.createElement("p");
           source.className = "live-source";
           source.textContent = live.sources && live.sources.length
@@ -2054,22 +2185,49 @@ INDEX_HTML = """<!doctype html>
           target.append(liveInfo);
         }
 
-        for (const day of plan.days) {
+        for (const [dayIndex, day] of plan.days.entries()) {
           const article = document.createElement("article");
           article.className = "result-day";
+          const dayHeading = document.createElement("div");
+          dayHeading.className = "result-day-heading";
+          const dayNumber = document.createElement("span");
+          dayNumber.className = "result-day-number";
+          dayNumber.textContent = `День ${dayIndex + 1}`;
           const heading = document.createElement("h3");
-          heading.textContent = day.date;
-          const list = document.createElement("ul");
+          heading.textContent = new Intl.DateTimeFormat("uk-UA", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            timeZone: "UTC"
+          }).format(new Date(`${day.date}T00:00:00Z`));
+          dayHeading.append(dayNumber, heading);
+          const list = document.createElement("ol");
+          list.className = "result-activities";
           for (const activity of day.activities) {
             const item = document.createElement("li");
-            item.textContent = activity;
+            const place = document.createElement("strong");
+            place.textContent = activity.place_name;
+            const action = document.createElement("p");
+            action.textContent = activity.action;
+            const rationale = document.createElement("p");
+            rationale.textContent = activity.why_it_fits;
+            const logistics = document.createElement("p");
+            logistics.textContent = activity.logistics;
+            const map = document.createElement("a");
+            map.href = `https://www.openstreetmap.org/search?query=${encodeURIComponent(
+              `${activity.place_name} ${plan.destination}`
+            )}`;
+            map.target = "_blank";
+            map.rel = "noopener noreferrer";
+            map.textContent = "Знайти на мапі ↗";
+            item.append(place, action, rationale, logistics, map);
             list.append(item);
           }
           article.append(heading, list);
-          if (day.estimated_cost !== null && day.estimated_cost !== undefined) {
+          if (day.daily_budget_limit !== null && day.daily_budget_limit !== undefined) {
             const cost = document.createElement("p");
-            cost.className = "hint";
-            cost.textContent = `Орієнтовні витрати за день: ${day.estimated_cost} ${plan.currency}`;
+            cost.className = "day-cost";
+            cost.textContent = `Ліміт бюджету на день · ${formatAmount(Number(day.daily_budget_limit))} ${plan.currency} (частка загального бюджету, не оцінка фактичних цін)`;
             article.append(cost);
           }
           target.append(article);
@@ -2095,7 +2253,13 @@ INDEX_HTML = """<!doctype html>
         heading.textContent = "Редагування активностей";
         const hint = document.createElement("p");
         hint.className = "hint";
-        hint.textContent = "На кожен день потрібно від 2 до 5 активностей. Зміни перевіряються сервером і зберігаються новою версією.";
+        const activitiesPerDay = plan.days.length > 7 ? 2 : 3;
+        const structuredPlan = plan.days.some((day) =>
+          day.activities.some((activity) => typeof activity !== "string")
+        );
+        hint.textContent = structuredPlan
+          ? `Редагуйте назву місця, дію, зв'язок з інтересом і логістику; потрібно ${activitiesPerDay} різних пунктів на день.`
+          : "Старий текстовий план можна редагувати як окремі пункти.";
         form.append(heading, hint);
         for (const [dayIndex, day] of plan.days.entries()) {
           const fieldset = document.createElement("fieldset");
@@ -2107,18 +2271,6 @@ INDEX_HTML = """<!doctype html>
           for (const [activityIndex, activity] of day.activities.entries()) {
             appendPlanActivityField(fieldset, activity, dayIndex, activityIndex);
           }
-          const addButton = document.createElement("button");
-          addButton.type = "button";
-          addButton.className = "button secondary small add-plan-activity";
-          addButton.textContent = "Додати активність";
-          addButton.addEventListener("click", () => {
-            const fields = fieldset.querySelectorAll("textarea");
-            if (fields.length >= 5) return;
-            appendPlanActivityField(fieldset, "", dayIndex, fields.length);
-            updatePlanActivityControls(fieldset);
-          });
-          fieldset.append(addButton);
-          updatePlanActivityControls(fieldset);
           form.append(fieldset);
         }
         const saveButton = document.createElement("button");
@@ -2136,14 +2288,6 @@ INDEX_HTML = """<!doctype html>
         status.setAttribute("aria-live", "polite");
         form.append(saveButton, cancelButton, status);
         actions.after(form);
-        form.addEventListener("click", (event) => {
-          if (!(event.target instanceof Element)
-            || !event.target.matches(".remove-plan-activity")) return;
-          const fieldset = event.target.closest("fieldset");
-          if (fieldset.querySelectorAll("textarea").length <= 2) return;
-          event.target.closest(".plan-edit-activity").remove();
-          updatePlanActivityControls(fieldset);
-        });
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
           saveButton.disabled = true;
@@ -2151,8 +2295,18 @@ INDEX_HTML = """<!doctype html>
             const fieldset = form.querySelector(`[data-day-index="${dayIndex}"]`);
             return {
               ...day,
-              activities: Array.from(fieldset.querySelectorAll("textarea"))
-                .map((field) => field.value.trim())
+              activities: Array.from(
+                fieldset.querySelectorAll(".plan-edit-activity")
+              ).map((row) => {
+                const legacyField = row.querySelector('[data-field="legacy"]');
+                if (legacyField) return legacyField.value.trim();
+                return {
+                  place_name: row.querySelector('[data-field="place_name"]').value.trim(),
+                  action: row.querySelector('[data-field="action"]').value.trim(),
+                  why_it_fits: row.querySelector('[data-field="why_it_fits"]').value.trim(),
+                  logistics: row.querySelector('[data-field="logistics"]').value.trim()
+                };
+              })
             };
           });
           try {
@@ -2178,7 +2332,7 @@ INDEX_HTML = """<!doctype html>
               status.hidden = false;
               status.classList.add("error");
               status.textContent = response.status === 422
-                ? "Перевірте активності: потрібно 2–5 різних пунктів на кожен день."
+                ? `Перевірте активності: потрібно ${activitiesPerDay} різних пунктів на кожен день.`
                 : "Не вдалося зберегти зміни. Спробуйте ще раз.";
               return;
             }
@@ -2196,32 +2350,39 @@ INDEX_HTML = """<!doctype html>
       function appendPlanActivityField(fieldset, activity, dayIndex, activityIndex) {
         const row = document.createElement("div");
         row.className = "plan-edit-activity";
-        const label = document.createElement("label");
-        const input = document.createElement("textarea");
-        input.id = `plan-edit-${dayIndex}-${crypto.randomUUID()}`;
-        input.maxLength = 500;
-        input.required = true;
-        input.value = activity;
-        label.htmlFor = input.id;
-        label.textContent = `Активність ${activityIndex + 1}`;
-        const removeButton = document.createElement("button");
-        removeButton.type = "button";
-        removeButton.className = "button secondary small remove-plan-activity";
-        removeButton.textContent = "Прибрати";
-        removeButton.setAttribute("aria-label", `Прибрати активність ${activityIndex + 1}`);
-        row.append(label, input, removeButton);
-        const addButton = fieldset.querySelector(".add-plan-activity");
-        fieldset.insertBefore(row, addButton || null);
-        updatePlanActivityControls(fieldset);
-      }
-
-      function updatePlanActivityControls(fieldset) {
-        const activityCount = fieldset.querySelectorAll("textarea").length;
-        const addButton = fieldset.querySelector(".add-plan-activity");
-        if (addButton) addButton.disabled = activityCount >= 5;
-        fieldset.querySelectorAll(".remove-plan-activity").forEach((button) => {
-          button.disabled = activityCount <= 2;
-        });
+        if (typeof activity === "string") {
+          const label = document.createElement("label");
+          const input = document.createElement("textarea");
+          input.id = `plan-edit-${dayIndex}-${activityIndex}-legacy-${crypto.randomUUID()}`;
+          input.dataset.field = "legacy";
+          input.maxLength = 500;
+          input.required = true;
+          input.value = activityEditorText(activity);
+          label.htmlFor = input.id;
+          label.textContent = `Активність ${activityIndex + 1}`;
+          row.append(label, input);
+          fieldset.append(row);
+          return;
+        }
+        const fields = [
+          ["place_name", "Місце", 140],
+          ["action", "Що зробити або побачити", 240],
+          ["why_it_fits", "Чому це відповідає інтересу", 200],
+          ["logistics", "Логістика та що перевірити", 240]
+        ];
+        for (const [field, labelText, maxLength] of fields) {
+          const label = document.createElement("label");
+          const input = document.createElement("textarea");
+          input.id = `plan-edit-${dayIndex}-${activityIndex}-${field}-${crypto.randomUUID()}`;
+          input.dataset.field = field;
+          input.maxLength = maxLength;
+          input.required = true;
+          input.value = activity[field];
+          label.htmlFor = input.id;
+          label.textContent = `${activityIndex + 1}. ${labelText}`;
+          row.append(label, input);
+        }
+        fieldset.append(row);
       }
 
       async function loadPlanHistory(plan, jobId, actions) {
@@ -2632,33 +2793,34 @@ INDEX_HTML = """<!doctype html>
           const health = await response.json();
           serviceState.dataset.state = health.checks.ai_enabled ? "ok" : "disabled";
           const providerNames = {
-            mock: "демонстраційний генератор",
-            ollama: "локальна модель Ollama",
-            openai_compat: "OpenAI-сумісний AI-провайдер"
+            mock: "шаблонний план",
+            ollama: "Ollama",
+            openai_compat: "хмарна AI-модель"
           };
           if (!health.checks.ai_enabled) {
-            serviceState.textContent = "Сервер доступний, але створення планів вимкнено конфігурацією AI_ENABLED=false.";
-            aiModeNote.textContent = "Адміністратор може знову ввімкнути планування, встановивши AI_ENABLED=true і перезапустивши сервіс.";
+            serviceState.textContent = "Сервер онлайн";
+            aiModeNote.textContent = "Створення планів тимчасово вимкнено.";
           } else if (health.checks.ai_mode === "demo") {
-            serviceState.textContent = "Сервер доступний. План створює демонстраційний генератор, не зовнішня AI-модель.";
-            aiModeNote.textContent = "Для AI-планів можна вибрати локальну Ollama без оплати за токени або налаштувати хмарний провайдер з API-ключем.";
+            serviceState.textContent = "Сервер онлайн";
+            aiModeNote.textContent = "Режим: шаблонний план · без зовнішнього AI.";
           } else if (health.checks.ai_mode === "local") {
             const model = health.checks.model ? ` (${health.checks.model})` : "";
-            serviceState.textContent = `Сервер доступний. Планує локальна модель Ollama${model}.`;
-            aiModeNote.textContent = "Запити обробляються локально через Ollama без тарифу за токени; перевірте, що Ollama запущена на цьому ж комп’ютері.";
+            serviceState.textContent = "Сервер онлайн";
+            aiModeNote.textContent = `Режим: Ollama · локальна модель${model}.`;
           } else {
             const model = health.checks.model ? ` (${health.checks.model})` : "";
-            serviceState.textContent = `Сервер доступний. Вибрано ${providerNames[health.checks.provider] || "AI-провайдер"}${model}.`;
-            aiModeNote.textContent = "Після створення плану сервер надсилає дані запиту провайдеру; доступність моделі перевіряється під час генерації.";
+            serviceState.textContent = "Сервер онлайн";
+            aiModeNote.textContent =
+              `Режим: ${providerNames[health.checks.provider] || "AI-провайдер"}${model}.`;
           }
           if (health.checks.storage === "memory") {
-            aiModeNote.textContent += " Історія в режимі memory очищується після перезапуску сервера.";
+            aiModeNote.textContent += " Історія очиститься після перезапуску.";
           }
           return true;
         } catch {
           serviceState.dataset.state = "error";
-          serviceState.textContent = `Сервер ${window.location.origin} недоступний. Запустіть його в терміналі та оновіть сторінку.`;
-          aiModeNote.textContent = "Форма не може надіслати запит, доки сервер не відповідає.";
+          serviceState.textContent = "Сервер недоступний";
+          aiModeNote.textContent = "Перевірте з’єднання та спробуйте ще раз.";
           return false;
         } finally {
           window.clearTimeout(timeout);

@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, timedelta
+from decimal import Decimal
 
 import httpx
 
@@ -77,3 +78,178 @@ def test_destination_suggestions_remain_geocodable() -> None:
         assert "OpenStreetMap" in info.sources
 
     asyncio.run(verify())
+
+
+def test_currency_conversion_uses_country_currency_and_reference_rate() -> None:
+    forecast_date = (date.today() + timedelta(days=1)).isoformat()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "latitude": 50.06,
+                            "longitude": 19.94,
+                            "country_code": "PL",
+                        }
+                    ]
+                },
+            )
+        if request.url.host == "api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": [forecast_date],
+                        "weather_code": [1],
+                        "temperature_2m_max": [10],
+                        "temperature_2m_min": [4],
+                        "precipitation_probability_max": [10],
+                    }
+                },
+            )
+        if request.url.host == "restcountries.com":
+            return httpx.Response(200, json={"currencies": {"PLN": {"name": "zloty"}}})
+        if request.url.host == "api.frankfurter.dev":
+            assert request.url.params["base"] == "EUR"
+            assert request.url.params["symbols"] == "PLN"
+            return httpx.Response(
+                200,
+                json={"date": date.today().isoformat(), "rates": {"PLN": 4.3}},
+            )
+        return httpx.Response(200, json={"elements": []})
+
+    service = LiveTravelService(httpx.MockTransport(handler))
+    payload = PlanRequest(
+        destination="Krakow",
+        start_date=forecast_date,
+        end_date=forecast_date,
+        currency="EUR",
+        budget=100,
+        traveler_count=1,
+    )
+
+    info = asyncio.run(service.collect(payload))
+
+    assert info.country_code == "PL"
+    assert info.local_currency == "PLN"
+    assert info.budget_conversion is not None
+    assert info.budget_conversion.amount == 430
+    assert info.budget_conversion.rate == Decimal("4.30000000")
+    assert info.budget_conversion.source == "Frankfurter"
+
+
+def test_offline_city_guide_survives_geocoding_failure() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "geocoding-api.open-meteo.com"
+        return httpx.Response(503)
+
+    service = LiveTravelService(httpx.MockTransport(handler))
+    payload = PlanRequest(
+        destination="Прага",
+        start_date="2027-05-10",
+        end_date="2027-05-10",
+        currency="CZK",
+        budget=1000,
+        traveler_count=1,
+    )
+
+    info = asyncio.run(service.collect(payload))
+
+    assert "Offline guide" in info.sources
+    assert any(place.name == "Вишеград" for place in info.attractions)
+
+
+def test_invalid_weather_data_uses_offline_fallback() -> None:
+    forecast_date = (date.today() + timedelta(days=1)).isoformat()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={"results": [{"latitude": 50.06, "longitude": 19.94}]},
+            )
+        if request.url.host == "api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": [forecast_date],
+                        "weather_code": [1],
+                        "temperature_2m_max": [100],
+                        "temperature_2m_min": [4],
+                        "precipitation_probability_max": [10],
+                    }
+                },
+            )
+        return httpx.Response(200, json={"elements": []})
+
+    info = asyncio.run(
+        LiveTravelService(httpx.MockTransport(handler)).collect(
+            PlanRequest(
+                destination="Krakow",
+                start_date=forecast_date,
+                end_date=forecast_date,
+                currency="PLN",
+                budget=1000,
+                traveler_count=1,
+            )
+        )
+    )
+
+    assert info.weather == []
+    assert "Open-Meteo" not in info.sources
+
+
+def test_climate_summary_is_separate_from_long_range_forecast() -> None:
+    trip_start = date.today() + timedelta(days=20)
+    sample_dates = [
+        f"{year}-{trip_start.month:02}-{trip_start.day:02}"
+        for year in range(1991, 2021)
+        if not (
+            trip_start.month == 2
+            and trip_start.day == 29
+            and year % 4 != 0
+        )
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={"results": [{"latitude": 50.06, "longitude": 19.94}]},
+            )
+        if request.url.host == "archive-api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": sample_dates,
+                        "temperature_2m_max": [20] * len(sample_dates),
+                        "temperature_2m_min": [10] * len(sample_dates),
+                        "precipitation_sum": [0] * len(sample_dates),
+                    }
+                },
+            )
+        return httpx.Response(200, json={"elements": []})
+
+    service = LiveTravelService(httpx.MockTransport(handler))
+    payload = PlanRequest(
+        destination="Krakow",
+        start_date=trip_start,
+        end_date=trip_start,
+        currency="PLN",
+        budget=1000,
+        traveler_count=1,
+        weather_required=True,
+    )
+
+    info = asyncio.run(service.collect(payload))
+
+    assert info.weather == []
+    assert info.climate_summary is not None
+    assert info.climate_summary.reference_period == "1991-2020"
+    assert info.climate_summary.average_temperature_min == 10
+    assert info.climate_summary.average_temperature_max == 20

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from tripplanner.config import Settings
 from tripplanner.main import create_app
-from tripplanner.models import ItineraryDay, PlanResponse
+from tripplanner.models import ItineraryActivity, ItineraryDay, PlanResponse
 from tripplanner.storage.store import MemoryTripPlannerStore
 from tripplanner.worker import JobWorker
 
@@ -32,7 +32,14 @@ class TrackingOrchestrator:
             days=[
                 ItineraryDay(
                     date=request.start_date,
-                    activities=["Відвідайте місцевий музей."],
+                    activities=[
+                        ItineraryActivity(
+                            place_name="Музей",
+                            action="Огляньте доступну частину музейної експозиції.",
+                            why_it_fits="Це відповідає культурним інтересам мандрівника.",
+                            logistics="Перевірте маршрут і години роботи перед візитом.",
+                        )
+                    ],
                 )
             ],
             missing_data=[],

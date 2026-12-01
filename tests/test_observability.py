@@ -16,7 +16,7 @@ def test_jsonl_handler_writes_only_allowlisted_event_fields(tmp_path) -> None:
         args=(),
         exc_info=None,
     )
-    record.prompt_version = "plan-v4"
+    record.prompt_version = "plan-v5"
     record.provider = "ollama"
     record.input_tokens = 120
     record.output_tokens = 80

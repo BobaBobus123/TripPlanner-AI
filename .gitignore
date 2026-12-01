@@ -23,5 +23,7 @@ htmlcov/
 
 eval/runs/
 recordings/
+*.sqlite3-shm
+*.sqlite3-wal
 *.sqlite
 *.sqlite3

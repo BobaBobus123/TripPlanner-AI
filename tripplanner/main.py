@@ -1,11 +1,9 @@
 import asyncio
-import hashlib
 import json
 import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -21,7 +19,6 @@ from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.circuit_breaker import CircuitBreaker
 from tripplanner.ai.gateway import ProviderGateway
 from tripplanner.ai.orchestrator import PlanOrchestrator
-from tripplanner.ai.validation import validate_plan_draft
 from tripplanner.auth import AuthService, auth_attempt_key, require_user
 from tripplanner.config import Settings
 from tripplanner.email import (
@@ -34,7 +31,7 @@ from tripplanner.models import (
     DestinationSearchResponse,
     DeleteAccountRequest,
     GoogleMapsInfo,
-    PlanDraft,
+    ItineraryActivity,
     PlanEditRequest,
     PlanEnvelope,
     JobCreatedResponse,
@@ -62,6 +59,7 @@ from tripplanner.storage.store import (
 from tripplanner.storage.sqlite_store import SQLiteTripPlannerStore
 from tripplanner.services.live_travel import LiveTravelService
 from tripplanner.services.google_maps import GoogleMapsService
+from tripplanner.services.trip_planning import TripPlanningService
 from tripplanner.ui import index_page
 from tripplanner.worker import JobWorker
 
@@ -107,6 +105,7 @@ def create_app(
             else MemoryTripPlannerStore()
         )
     )
+    trip_planning_service = TripPlanningService(repository, app_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -119,7 +118,9 @@ def create_app(
                     await initialize_schema(database)
                 elif isinstance(repository, SQLiteTripPlannerStore):
                     await repository.initialize()
-                await repository.initialize_provider_mode(app_settings.provider)
+                await repository.initialize_provider_mode(
+                    app_settings.default_provider_mode
+                )
                 if (
                     app_settings.storage_backend in {"memory", "sqlite"}
                     or app_settings.run_worker_in_web
@@ -158,7 +159,7 @@ def create_app(
         mode: create_provider(app_settings, mode)
         for mode in ("mock", "ollama", "openai_compat")
     }
-    provider = providers[app_settings.provider]
+    provider = providers[app_settings.default_provider_mode]
     daily_budget = DailyBudget(app_settings, repository)
     live_travel_service = LiveTravelService()
     google_maps_service = GoogleMapsService(app_settings.google_maps_api_key)
@@ -202,7 +203,7 @@ def create_app(
         )
         for mode, selected_provider in providers.items()
     }
-    orchestrator = orchestrators[app_settings.provider]
+    orchestrator = orchestrators[app_settings.default_provider_mode]
     app.state.settings = app_settings
     app.state.provider = provider
     app.state.providers = providers
@@ -212,6 +213,7 @@ def create_app(
     app.state.google_maps_service = google_maps_service
     app.state.database = database
     app.state.store = repository
+    app.state.trip_planning_service = trip_planning_service
     app.state.auth_service = AuthService(repository, app_settings)
     app.state.email_sender = email_sender or (
         SMTPVerificationMailer(app_settings)
@@ -284,7 +286,9 @@ def create_app(
 
     @app.get("/health", summary="Перевірити стан сервісу")
     async def health():
-        mode = await repository.get_provider_mode(app_settings.provider)
+        mode = await repository.get_provider_mode(
+            app_settings.default_provider_mode
+        )
         circuit_breaker_snapshots = {
             provider_mode: await repository.get_provider_circuit_snapshot(
                 provider_mode,
@@ -561,7 +565,9 @@ def create_app(
     async def get_provider_settings(
         user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
-        mode = await repository.get_provider_mode(app_settings.provider)
+        mode = await repository.get_provider_mode(
+            app_settings.default_provider_mode
+        )
         return provider_settings(mode, user)
 
     @app.put("/api/v1/settings/provider", summary="Змінити глобальний режим AI")
@@ -620,53 +626,8 @@ def create_app(
             default=None, alias="Idempotency-Key", min_length=1, max_length=128
         ),
     ) -> dict[str, Any]:
-        if not app_settings.ai_enabled:
-            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
-        key = idempotency_key or str(uuid4())
-        provider_mode = await repository.get_provider_mode(app_settings.provider)
-        if (
-            provider_mode == "openai_compat"
-            and not app_settings.openai_compat_available
-        ):
-            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
-        if provider_mode == "ollama" and not app_settings.ollama_available:
-            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
-        if not await repository.has_job_for_idempotency_key(user["id"], key):
-            now = datetime.now(timezone.utc)
-            attempt_key = f"ai-job:{user['id']}:{now.date().isoformat()}"
-            if not await repository.record_login_attempt(
-                attempt_key,
-                24 * 60 * 60,
-                app_settings.ai_jobs_per_user_per_day,
-            ):
-                retry_after = max(
-                    1,
-                    int(
-                        (
-                            datetime.combine(
-                                now.date() + timedelta(days=1), time.min, timezone.utc
-                            )
-                            - now
-                        ).total_seconds()
-                    ),
-                )
-                raise TripPlannerError(
-                    ErrorCode.RATE_LIMITED,
-                    retry_after=retry_after,
-                )
-        normalized = payload.model_dump(mode="json")
-        normalized["_provider_mode"] = provider_mode
-        fingerprint_payload = {
-            "request": payload.model_dump(mode="json"),
-            "provider_mode": provider_mode,
-        }
-        fingerprint = hashlib.sha256(
-            json.dumps(
-                fingerprint_payload, sort_keys=True, separators=(",", ":")
-            ).encode("utf-8")
-        ).hexdigest()
-        job, created = await repository.enqueue_job(
-            user["id"], normalized, fingerprint, key
+        job, created = await trip_planning_service.create_job(
+            user["id"], payload, idempotency_key
         )
         response.headers["Location"] = f"/api/v1/jobs/{job['id']}"
         return {"job": serialize_job(job), "created": created}
@@ -677,7 +638,12 @@ def create_app(
         summary="Отримати список подорожей",
     )
     async def list_jobs(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
-        return {"jobs": [serialize_job(job) for job in await repository.list_jobs(user["id"])]}
+        return {
+            "jobs": [
+                serialize_job(job)
+                for job in await trip_planning_service.list_jobs(user["id"])
+            ]
+        }
 
     @app.get(
         "/api/v1/jobs/{job_id}",
@@ -687,9 +653,7 @@ def create_app(
     async def get_job(
         job_id: UUID, user: dict[str, Any] = Depends(require_user)
     ) -> dict[str, Any]:
-        job = await repository.get_job(str(job_id), user["id"])
-        if job is None:
-            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        job = await trip_planning_service.get_job(str(job_id), user["id"])
         return {"job": serialize_job(job)}
 
     @app.put(
@@ -702,37 +666,8 @@ def create_app(
         payload: PlanEditRequest,
         user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
-        job = await repository.get_job(str(job_id), user["id"])
-        if job is None or job["plan_json"] is None:
-            raise TripPlannerError(ErrorCode.NOT_FOUND)
-        current = PlanResponse.model_validate(job["plan_json"])
-        if payload.expected_version != current.version:
-            raise TripPlannerError(ErrorCode.PLAN_VERSION_CONFLICT)
-
-        request_data = dict(job["request_json"])
-        request_data.pop("_provider_mode", None)
-        original_request = PlanRequest.model_validate(request_data)
-        draft = PlanDraft(
-            days=payload.days,
-            missing_data=current.missing_data,
-            live_info=current.live_info,
-        )
-        try:
-            validate_plan_draft(draft, original_request)
-        except TripPlannerError as exc:
-            if exc.code != ErrorCode.INVALID_OUTPUT:
-                raise
-            raise TripPlannerError(ErrorCode.INVALID_REQUEST) from None
-
-        edited_data = current.model_dump(mode="json")
-        edited_data["days"] = [day.model_dump(mode="json") for day in payload.days]
-        edited_data["version"] = payload.expected_version + 1
-        edited_plan = PlanResponse.model_validate(edited_data)
-        saved = await repository.update_plan(
-            str(job_id),
-            user["id"],
-            payload.expected_version,
-            edited_plan.model_dump(mode="json"),
+        saved = await trip_planning_service.update_plan(
+            str(job_id), user["id"], payload
         )
         return {"plan": saved}
 
@@ -745,7 +680,9 @@ def create_app(
         job_id: UUID,
         user: dict[str, Any] = Depends(require_user),
     ) -> dict[str, Any]:
-        revisions = await repository.list_plan_revisions(str(job_id), user["id"])
+        revisions = await trip_planning_service.list_plan_revisions(
+            str(job_id), user["id"]
+        )
         return {
             "revisions": [
                 {
@@ -766,9 +703,7 @@ def create_app(
         format: str = Query(default="markdown", pattern="^(markdown|json)$"),
         user: dict[str, Any] = Depends(require_user),
     ) -> Response:
-        job = await repository.get_job(str(job_id), user["id"])
-        if job is None or job["plan_json"] is None:
-            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        job = await trip_planning_service.get_job_with_plan(str(job_id), user["id"])
         plan = PlanResponse.model_validate(job["plan_json"])
         if format == "json":
             content = json.dumps(
@@ -802,9 +737,7 @@ def create_app(
         response: Response,
         user: dict[str, Any] = Depends(require_user),
     ) -> GoogleMapsInfo:
-        job = await repository.get_job(str(job_id), user["id"])
-        if job is None:
-            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        job = await trip_planning_service.get_job(str(job_id), user["id"])
         response.headers["Cache-Control"] = "no-store"
         service: GoogleMapsService = request.app.state.google_maps_service
         if not service.is_configured:
@@ -828,9 +761,7 @@ def create_app(
     async def cancel_job(
         job_id: UUID, user: dict[str, Any] = Depends(require_user)
     ) -> dict[str, Any]:
-        job = await repository.request_cancel(str(job_id), user["id"])
-        if job is None:
-            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        job = await trip_planning_service.cancel_job(str(job_id), user["id"])
         return {"job": serialize_job(job)}
 
     @app.get("/api/v1/jobs/{job_id}/events", summary="Отримувати оновлення виконання плану")
@@ -842,9 +773,7 @@ def create_app(
         after_id: int = 0,
     ):
         job_id = str(job_id)
-        job = await repository.get_job(job_id, user["id"])
-        if job is None:
-            raise TripPlannerError(ErrorCode.NOT_FOUND)
+        job = await trip_planning_service.get_job(job_id, user["id"])
         try:
             cursor = max(after_id, int(last_event_id or 0))
         except ValueError:
@@ -856,7 +785,14 @@ def create_app(
             while True:
                 if await request.is_disconnected():
                     return
-                batch = await repository.get_job_events(job_id, cursor)
+                try:
+                    batch, current = await trip_planning_service.get_job_events(
+                        job_id, user["id"], cursor
+                    )
+                except TripPlannerError as exc:
+                    if exc.code != ErrorCode.NOT_FOUND:
+                        raise
+                    return
                 for event in batch:
                     cursor = event["id"]
                     data = json.dumps(
@@ -868,8 +804,7 @@ def create_app(
                         ensure_ascii=False,
                     )
                     yield f"id: {cursor}\nevent: progress\ndata: {data}\n\n"
-                current = await repository.get_job(job_id, user["id"])
-                if current is None or (
+                if (
                     current["status"] in TERMINAL_JOB_STATUSES
                     and cursor >= current["latest_event_id"]
                 ):
@@ -922,12 +857,35 @@ def render_plan_markdown(plan: PlanResponse) -> str:
     ]
     if plan.origin:
         lines.append(f"- Виїзд із: {escape(plan.origin)}")
+    if plan.live_info and plan.live_info.budget_conversion:
+        conversion = plan.live_info.budget_conversion
+        lines.append(
+            f"- Бюджет у місцевій валюті: {conversion.amount} "
+            f"{escape(conversion.to_currency)} (довідкова конвертація)"
+        )
+    if plan.travel_tips:
+        lines.extend(["", "## Поради", ""])
+        lines.extend(f"- {escape(tip)}" for tip in plan.travel_tips)
     if plan.missing_data:
         lines.extend(["", "## Дані для перевірки", ""])
         lines.extend(f"- {escape(item)}" for item in plan.missing_data)
     for day in plan.days:
         lines.extend(["", f"## {day.date.isoformat()}", ""])
-        lines.extend(f"- {escape(activity)}" for activity in day.activities)
+        if day.daily_budget_limit is not None:
+            lines.append(
+                f"Ліміт бюджету на день: {day.daily_budget_limit} "
+                f"{escape(plan.currency)} (частка загального бюджету, не прогноз цін)"
+            )
+        for activity in day.activities:
+            if isinstance(activity, ItineraryActivity):
+                lines.extend(
+                    [
+                        f"- **{escape(activity.place_name)}**",
+                        f"  - Що зробити: {escape(activity.action)}",
+                        f"  - Чому підходить: {escape(activity.why_it_fits)}",
+                        f"  - Логістика: {escape(activity.logistics)}",
+                    ]
+                )
         if day.estimated_cost is not None:
             lines.extend(
                 [

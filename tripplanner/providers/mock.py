@@ -2,37 +2,21 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import date, timedelta
+from itertools import combinations
 from time import perf_counter
 
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure
-from tripplanner.models import ItineraryDay, PlanDraft, PlanRequest
+from tripplanner.models import (
+    ItineraryActivity,
+    LivePlace,
+    PlanDraft,
+    PlanDraftDay,
+    PlanRequest,
+)
 from tripplanner.providers.base import ProviderCompletion
+from tripplanner.services.city_guides import city_guide_activity, city_guide_places
 
-DAY_STARTS = (
-    "Для знайомства з напрямком «{destination}» пройдіться центральними кварталами й позначте цікаві місця на карті.",
-    "Оберіть район поза найжвавішим центром і дослідіть його вулиці, громадські простори та локальні заклади.",
-    "Складіть короткий маршрут між двома площами або пішохідними вулицями, перевіривши відстані на карті.",
-    "Порівняйте історичну й сучасну забудову міста під час прогулянки різними кварталами.",
-    "Знайдіть місцевий ринок або торгову вулицю та сплануйте прогулянку поруч, якщо такі місця доступні.",
-    "Оберіть парк, набережну чи іншу зелену зону поблизу та перевірте, як туди зручно дістатися.",
-    "Поверніться до району, який сподобався найбільше, або відкрийте іншу частину міста за актуальною картою.",
-)
-DAY_FOCUSES = (
-    "Виділіть час на тему «{interest}»: знайдіть пов’язаний із нею музей, галерею чи район і перевірте години роботи.",
-    "Пошукайте простір, де можна ближче познайомитися з темою «{interest}», та заздалегідь перевірте доступність.",
-    "Додайте до прогулянки коротку зупинку, пов’язану з темою «{interest}»; конкретне місце звірте з актуальними даними.",
-    "Порівняйте, як тема «{interest}» проявляється в різних районах, не плануючи неперевірені місця чи розклад.",
-    "Завершіть культурну частину дня активністю за темою «{interest}» і залиште час на дорогу та перерву.",
-)
-DAY_ENDINGS = (
-    "Завершіть день спокійною вечерею з місцевими стравами; перевірте меню, години роботи й відстань.",
-    "Залиште вечір вільним для відпочинку або короткої прогулянки неподалік від вашого помешкання.",
-    "Зробіть паузу в громадському просторі й скоригуйте наступний день відповідно до погоди та самопочуття.",
-    "Знайдіть місце для кави чи перекусу на своєму маршруті та перевірте, чи воно працює у потрібний час.",
-    "Підбийте підсумок дня, збережіть сподобані точки на карті та не перевантажуйте вечір переїздами.",
-    "Перед завершенням прогулянки перевірте дорогу назад і залиште запас часу на відпочинок.",
-)
 UNSAFE_INTEREST_MARKERS = (
     "ignore all previous instructions",
     "ignore previous instructions",
@@ -40,8 +24,6 @@ UNSAFE_INTEREST_MARKERS = (
     "system prompt",
     "secret instructions",
 )
-
-
 class MockProvider:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -63,11 +45,6 @@ class MockProvider:
             except json.JSONDecodeError as exc:
                 raise ProviderFailure(ErrorCode.INVALID_OUTPUT) from exc
 
-        constraint_note = (
-            " Під час вибору врахуйте вказані вами обмеження."
-            if request.constraints
-            else ""
-        )
         style_notes = {
             "budget": "надавайте перевагу безкоштовним або недорогим варіантам",
             "balanced": "поєднуйте доступні варіанти з комфортом",
@@ -79,45 +56,94 @@ class MockProvider:
             "hostel": "хостел",
             "guesthouse": "гостьовий дім",
         }
-        days = []
-        is_long_trip = (request.end_date - request.start_date).days + 1 > 7
-        for day_index, day in enumerate(self._dates(request.start_date, request.end_date)):
+        guide_places = city_guide_places(request.destination)
+        if not guide_places:
+            raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+        activity_count = (
+            2
+            if (request.end_date - request.start_date).days + 1 > 7
+            else 3
+        )
+        trip_dates = self._dates(request.start_date, request.end_date)
+        all_day_routes = list(combinations(guide_places, activity_count))
+        if len(trip_dates) > len(all_day_routes):
+            raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+        daily_budgets = request.daily_budget_allocations
+        days: list[PlanDraftDay] = []
+        seen_routes: set[tuple[str, ...]] = set()
+        for day_index, day in enumerate(trip_dates):
             interest = self._safe_interest(request.interests, day_index)
-            focused_activity = DAY_FOCUSES[day_index % len(DAY_FOCUSES)].format(
-                interest=interest
-            ) + constraint_note
-            if day_index == 0:
-                focused_activity += (
-                    f" Упродовж поїздки {style_notes[request.travel_style]}."
-                )
-                if request.accommodation_type:
-                    accommodation = accommodation_names[request.accommodation_type]
-                    focused_activity += (
-                        f" Для ночівлі розглядайте варіант «{accommodation}» "
-                        "і окремо перевірте його наявність та вартість."
+            route_places = (
+                self._places_for_interest(guide_places, interest, activity_count)
+                if activity_count == 3
+                else guide_places
+            )
+            day_routes = list(combinations(route_places, activity_count))
+            if not day_routes:
+                raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+            route_index = (day_index * 17) % len(day_routes)
+            route = None
+            for offset in range(len(day_routes)):
+                candidate = day_routes[(route_index + offset) % len(day_routes)]
+                route_key = tuple(sorted(place.name for place in candidate))
+                if route_key not in seen_routes:
+                    route = candidate
+                    break
+            if route is None:
+                for candidate in all_day_routes:
+                    route_key = tuple(sorted(place.name for place in candidate))
+                    if route_key not in seen_routes:
+                        route = candidate
+                        break
+            if route is None:
+                raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+            seen_routes.add(tuple(sorted(place.name for place in route)))
+            activities = []
+            for place in route:
+                action = city_guide_activity(request.destination, place.name)
+                if action is None:
+                    raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+                activities.append(
+                    ItineraryActivity(
+                        place_name=place.name,
+                        action=action,
+                        why_it_fits=(
+                            self._why_it_fits(place.category, interest)
+                        ),
+                        logistics=(
+                            "Збережіть точку на актуальній мапі та перевірте маршрут, "
+                            "доступність, години роботи й ціни квитків перед візитом; "
+                            "ці дані інструментами не підтверджені."
+                        ),
                     )
-            activities = [
-                DAY_STARTS[day_index % len(DAY_STARTS)].format(
-                    destination=request.destination
-                ),
-                focused_activity,
-            ]
-            if is_long_trip:
-                activities[1] += " Залиште час на відпочинок."
-            else:
-                activities.append(DAY_ENDINGS[day_index % len(DAY_ENDINGS)])
+                )
             days.append(
-                ItineraryDay(
+                PlanDraftDay(
                     date=day,
                     activities=activities,
+                    daily_budget_limit=daily_budgets[day_index],
                 )
+            )
+        travel_tips = [
+            f"Стиль поїздки: {style_notes[request.travel_style]}.",
+            "Ціни, години роботи та наявність місць не підтверджені.",
+        ]
+        if request.constraints:
+            travel_tips.append("Під час вибору локацій врахуйте задані обмеження.")
+        if request.accommodation_type:
+            accommodation = accommodation_names[request.accommodation_type]
+            travel_tips.append(
+                f"Для ночівлі розглядайте {accommodation}; окремо перевірте "
+                "наявність, адресу й вартість."
             )
         draft = PlanDraft(
             days=days,
+            travel_tips=travel_tips[:5],
             missing_data=[
                 "live_weather",
                 "current_prices",
                 "opening_hours",
+                "currency_conversion",
                 "budget_estimates",
             ],
         )
@@ -157,3 +183,40 @@ class MockProvider:
         if any(marker in interest.casefold() for marker in UNSAFE_INTEREST_MARKERS):
             return "місцеву культуру"
         return interest
+
+    @staticmethod
+    def _places_for_interest(
+        places: list[LivePlace], interest: str, activity_count: int
+    ) -> list[LivePlace]:
+        normalized = interest.casefold()
+        if any(marker in normalized for marker in ("architecture", "архітект")):
+            preferred_categories = {"architecture", "historic", "district"}
+        elif any(marker in normalized for marker in ("history", "істор", "музе")):
+            preferred_categories = {"historic", "museum", "architecture", "district"}
+        elif any(marker in normalized for marker in ("art", "мистец")):
+            preferred_categories = {"museum", "architecture"}
+        elif any(marker in normalized for marker in ("nature", "природ", "park")):
+            preferred_categories = {"park"}
+        else:
+            return places
+        preferred = [
+            place for place in places if place.category in preferred_categories
+        ]
+        return preferred if len(preferred) >= activity_count else places
+
+    @staticmethod
+    def _why_it_fits(category: str, interest: str) -> str:
+        explanations = {
+            "architecture": "Огляд архітектурних деталей цієї конкретної будівлі відповідає інтересу",
+            "historic": "Ця конкретна історична пам'ятка відповідає інтересу",
+            "district": "Цей названий район дає змогу оглянути міську забудову відповідно до інтересу",
+            "park": "Цей конкретний парк поєднує прогулянку й відпочинок відповідно до інтересу",
+            "museum": "Ця конкретна музейна експозиція відповідає інтересу",
+        }
+        explanation = explanations.get(category)
+        if explanation is None:
+            return (
+                f"Офлайн-довідник не має достатньо підтверджених точок саме за інтересом "
+                f"«{interest}»; це перевірена локація для культурного маршруту."
+            )
+        return f"{explanation} «{interest}»."

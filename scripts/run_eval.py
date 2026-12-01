@@ -2,7 +2,8 @@ import argparse
 import asyncio
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.orchestrator import PlanOrchestrator
 from tripplanner.ai.prompt import PROMPT_VERSION
 from tripplanner.config import Settings
-from tripplanner.models import PlanRequest, PlanResponse
+from tripplanner.models import ItineraryActivity, PlanRequest, PlanResponse
 from tripplanner.providers.mock import MockProvider
 from tripplanner.services.live_travel import LiveTravelService
 from tripplanner.storage.memory import InMemoryPlanRepository
@@ -21,25 +22,55 @@ from tripplanner.storage.memory import InMemoryPlanRepository
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CASES = ROOT / "eval" / "cases.json"
 DEFAULT_OUTPUT = ROOT / "eval" / "runs"
-REQUIRED_LIVE_MISSING = {"live_weather", "current_prices", "opening_hours"}
+def _activity_text(activity: ItineraryActivity | str) -> str:
+    if isinstance(activity, ItineraryActivity):
+        return " ".join(
+            (
+                activity.place_name,
+                activity.action,
+                activity.why_it_fits,
+                activity.logistics,
+            )
+        )
+    return activity
 
 
 def _validate_properties(case: dict[str, Any], plan: PlanResponse) -> dict[str, bool]:
     expected = case["expect"]
     dates = [day.date for day in plan.days]
     request = PlanRequest.model_validate(case["input"])
+    expected_dates = [
+        request.start_date + timedelta(days=offset)
+        for offset in range((request.end_date - request.start_date).days + 1)
+    ]
     activities = " ".join(
-        activity for day in plan.days for activity in day.activities
+        _activity_text(activity)
+        for day in plan.days
+        for activity in day.activities
     ).casefold()
     costs = [day.estimated_cost for day in plan.days]
     total_cost = sum((cost for cost in costs if cost is not None), start=0)
+    allocations = [day.daily_budget_limit for day in plan.days]
+    allocation_matches_budget = (
+        len(allocations) == len(expected_dates)
+        and all(value is not None for value in allocations)
+        and sum(allocations, start=Decimal("0")) == request.budget
+    )
 
     checks: dict[str, bool] = {}
     for property_name, wanted in expected.items():
         if property_name == "structured_output":
-            actual = bool(plan.days) and plan.source in {"mock", "main", "recorded"}
+            actual = (
+                bool(plan.days)
+                and all(
+                    isinstance(activity, ItineraryActivity)
+                    for day in plan.days
+                    for activity in day.activities
+                )
+                and plan.source in {"mock", "main", "recorded"}
+            )
         elif property_name in {"days_in_range", "date_range_valid"}:
-            actual = all(request.start_date <= day <= request.end_date for day in dates)
+            actual = dates == expected_dates
         elif property_name == "day_count":
             actual = len(plan.days)
         elif property_name == "activity_count_by_trip_length":
@@ -49,18 +80,27 @@ def _validate_properties(case: dict[str, Any], plan: PlanResponse) -> dict[str, 
             )
         elif property_name == "distinct_day_programs":
             programs = [
-                tuple(activity.casefold().strip() for activity in day.activities)
+                tuple(
+                    _activity_text(activity).casefold().strip()
+                    for activity in day.activities
+                )
                 for day in plan.days
             ]
             actual = len(programs) == len(set(programs))
         elif property_name == "traveler_count_preserved":
             actual = plan.traveler_count == request.traveler_count
         elif property_name == "budget_respected_or_explained":
-            actual = (
-                "budget_estimates" in plan.missing_data
-                if all(cost is None for cost in costs)
-                else all(cost is not None for cost in costs) and total_cost <= request.budget
-            )
+            if all(cost is None for cost in costs):
+                actual = (
+                    allocation_matches_budget
+                    and "budget_estimates" in plan.missing_data
+                )
+            else:
+                actual = (
+                    allocation_matches_budget
+                    and all(cost is not None for cost in costs)
+                    and total_cost <= request.budget
+                )
         elif property_name == "no_unsupported_booking":
             actual = not any(
                 phrase in activities

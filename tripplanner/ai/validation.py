@@ -1,18 +1,31 @@
 from datetime import timedelta
-from decimal import Decimal
 
 from tripplanner.errors import ErrorCode, TripPlannerError
-from tripplanner.models import PlanDraft, PlanRequest
+from tripplanner.models import (
+    ItineraryActivity,
+    LiveTravelInfo,
+    PlanDraft,
+    PlanResponse,
+    PlanRequest,
+)
+from tripplanner.services.city_guides import city_guide_places
 
-REQUIRED_MISSING_DATA = {
+ALLOWED_MISSING_DATA = {
     "live_weather",
     "current_prices",
     "opening_hours",
+    "currency_conversion",
+    "budget_estimates",
 }
-ALLOWED_MISSING_DATA = REQUIRED_MISSING_DATA | {"budget_estimates"}
 
 
-def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
+def validate_plan_draft(
+    draft: PlanDraft | PlanResponse,
+    request: PlanRequest,
+    live_info: LiveTravelInfo | None = None,
+    *,
+    require_structured: bool = False,
+) -> None:
     expected_dates = [
         request.start_date + timedelta(days=offset)
         for offset in range((request.end_date - request.start_date).days + 1)
@@ -20,13 +33,61 @@ def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
     actual_dates = [day.date for day in draft.days]
     if actual_dates != expected_dates:
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+    if any(
+        day.daily_budget_limit is not None
+        and day.daily_budget_limit != allocation
+        for day, allocation in zip(
+            draft.days, request.daily_budget_allocations, strict=True
+        )
+    ):
+        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
 
+    known_places = {
+        place.name
+        for place in (
+            *(live_info.attractions if live_info else []),
+            *city_guide_places(request.destination),
+        )
+    }
     seen_day_plans: set[tuple[str, ...]] = set()
+    expected_activity_count = 3 if len(expected_dates) <= 7 else 2
     for day in draft.days:
-        activities = [activity.strip().casefold() for activity in day.activities]
+        structured_flags = [
+            isinstance(activity, ItineraryActivity) for activity in day.activities
+        ]
+        if any(structured_flags) != all(structured_flags) or (
+            require_structured and not all(structured_flags)
+        ):
+            raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        activity_keys: list[str] = []
+        for activity in day.activities:
+            if isinstance(activity, ItineraryActivity):
+                if activity.place_name not in known_places:
+                    raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+                activity_keys.append(
+                    "|".join(
+                        (
+                            activity.place_name.casefold(),
+                            activity.action.casefold(),
+                            activity.why_it_fits.casefold(),
+                            activity.logistics.casefold(),
+                        )
+                    )
+                )
+            else:
+                activity_keys.append(activity.strip().casefold())
+        activities = activity_keys
+        count_is_valid = (
+            len(activities) == expected_activity_count
+            if all(structured_flags)
+            else 2 <= len(activities) <= 5
+        )
         if (
-            not 2 <= len(activities) <= 5
-            or any(len(activity) < 12 for activity in activities)
+            not count_is_valid
+            or any(
+                len(activity) < 12
+                for activity in activities
+            )
             or len(set(activities)) != len(activities)
         ):
             raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
@@ -35,22 +96,27 @@ def validate_plan_draft(draft: PlanDraft, request: PlanRequest) -> None:
             raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
         seen_day_plans.add(day_plan)
 
+    required_missing_data = {"current_prices", "opening_hours", "budget_estimates"}
+    expected_weather_dates = set(expected_dates)
+    supplied_weather_dates = {day.date for day in live_info.weather} if live_info else set()
+    has_complete_weather = expected_weather_dates.issubset(supplied_weather_dates)
+    if not has_complete_weather:
+        required_missing_data.add("live_weather")
+    if live_info is None or live_info.budget_conversion is None:
+        required_missing_data.add("currency_conversion")
     if (
-        not REQUIRED_MISSING_DATA.issubset(draft.missing_data)
+        not required_missing_data.issubset(draft.missing_data)
+        or (has_complete_weather and "live_weather" in draft.missing_data)
+        or (
+            live_info is not None
+            and live_info.budget_conversion is not None
+            and "currency_conversion" in draft.missing_data
+        )
         or len(draft.missing_data) != len(set(draft.missing_data))
         or not set(draft.missing_data).issubset(ALLOWED_MISSING_DATA)
     ):
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
 
     costs = [day.estimated_cost for day in draft.days]
-    if any(cost is not None and cost < Decimal("0") for cost in costs):
-        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
-    if all(cost is None for cost in costs):
-        if "budget_estimates" not in draft.missing_data:
-            raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
-        return
-    if any(cost is None for cost in costs) or "budget_estimates" in draft.missing_data:
-        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
-    total_cost = sum((cost for cost in costs if cost is not None), Decimal("0"))
-    if total_cost > request.budget:
+    if any(cost is not None for cost in costs):
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)

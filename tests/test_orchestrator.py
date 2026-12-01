@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -10,7 +11,17 @@ from tripplanner.ai.context import ContextBuilder
 from tripplanner.ai.orchestrator import PlanOrchestrator
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
-from tripplanner.models import LiveTravelInfo, PlanDraft, PlanRequest, PlanResponse
+from tripplanner.ai.validation import validate_plan_draft
+from tripplanner.models import (
+    ItineraryActivity,
+    CurrencyConversion,
+    LivePlace,
+    LiveTravelInfo,
+    PlanDraft,
+    PlanRequest,
+    PlanResponse,
+    WeatherDay,
+)
 from tripplanner.providers.base import ProviderCompletion
 from tripplanner.providers.mock import MockProvider
 from tripplanner.storage.store import MemoryTripPlannerStore
@@ -18,7 +29,7 @@ from tripplanner.storage.store import MemoryTripPlannerStore
 
 def plan_request(**updates: object) -> PlanRequest:
     value: dict[str, object] = {
-        "destination": "Kyiv",
+        "destination": "Прага",
         "start_date": "2027-05-10",
         "end_date": "2027-05-11",
         "currency": "UAH",
@@ -61,15 +72,47 @@ def valid_draft() -> str:
             {
                 "date": "2027-05-10",
                 "activities": [
-                    "Visit a local museum and choose an exhibit that matches your interests.",
-                    "Walk through a nearby public area and leave time for a relaxed break.",
+                    {
+                        "place_name": "Танцюючий будинок",
+                        "action": "Розгляньте фасад і порівняйте його з забудовою набережної.",
+                        "why_it_fits": "Це пов'язано з інтересом до історії міста.",
+                        "logistics": "Перевірте актуальну карту й доступність перед відвідуванням.",
+                    },
+                    {
+                        "place_name": "Вишеград",
+                        "action": "Огляньте історичну територію та міський ландшафт.",
+                        "why_it_fits": "Це доповнює інтерес до історії конкретним місцем.",
+                        "logistics": "Звірте дорогу й години роботи в актуальному джерелі.",
+                    },
+                    {
+                        "place_name": "Будинок «У Чорної Матері Божої»",
+                        "action": "Зверніть увагу на кубістичні форми будівлі та її деталі.",
+                        "why_it_fits": "Це поєднує історію міста з його архітектурою.",
+                        "logistics": "Збережіть точку на карті й перевірте доступ перед візитом.",
+                    },
                 ],
             },
             {
                 "date": "2027-05-11",
                 "activities": [
-                    "Explore a different neighborhood and check current transit options.",
-                    "Choose a cultural stop based on verified opening information.",
+                    {
+                        "place_name": "Виногради",
+                        "action": "Порівняйте житлову забудову району з історичним центром.",
+                        "why_it_fits": "Район допомагає побачити інший історичний шар Праги.",
+                        "logistics": "Перевірте на карті шлях від попередньої точки.",
+                    },
+                    {
+                        "place_name": "Староміська площа",
+                        "action": "Огляньте фасади площі та визначте відмінності їхніх стилів.",
+                        "why_it_fits": "Міський простір відповідає інтересу до історії.",
+                        "logistics": "Звірте доступність і людність у день відвідування.",
+                    },
+                    {
+                        "place_name": "Летенські сади",
+                        "action": "Пройдіть доступною частиною парку та зробіть паузу на огляд.",
+                        "why_it_fits": "Це додає спокійний відпочинок до культурного маршруту.",
+                        "logistics": "Перевірте маршрут на карті й залиште час на перерву.",
+                    },
                 ],
             },
         ],
@@ -77,6 +120,7 @@ def valid_draft() -> str:
             "live_weather",
             "current_prices",
             "opening_hours",
+            "currency_conversion",
             "budget_estimates",
         ],
     ).model_dump_json()
@@ -92,47 +136,117 @@ def test_invalid_schema_gets_exactly_one_retry() -> None:
     assert result.source == "mock"
     assert len(provider.prompts) == 2
     assert "schema_validation_failed" in provider.prompts[1]
+    assert [day.daily_budget_limit for day in result.days] == [Decimal("500.00")] * 2
 
 
-def test_prompt_requires_activities_as_plain_strings() -> None:
+def test_prompt_requires_structured_verified_activities() -> None:
     provider = SequenceProvider([valid_draft()])
     settings = Settings()
     orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
 
     asyncio.run(orchestrator.create(plan_request()))
 
-    assert "plain text strings" in provider.prompts[0]
-    assert '\"activities\": [\"...\",\"...\"]' in provider.prompts[0]
     assert "exactly 3 distinct activities per day" in provider.prompts[0]
-    assert "exact place appears in live_information" in provider.prompts[0]
+    assert "Every activity must be a structured object" in provider.prompts[0]
+    assert "must exactly match a named point in live_information.attractions" in provider.prompts[0]
     assert "UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS" in provider.prompts[0]
 
 
-def test_domain_invalid_dates_get_one_retry_then_safe_error() -> None:
-    invalid = PlanDraft(
+def test_structured_activities_must_name_a_verified_place() -> None:
+    request = plan_request(start_date="2027-05-10", end_date="2027-05-10")
+    live_info = LiveTravelInfo(
+        attractions=[
+            LivePlace(name=f"Verified place {number}", category="museum")
+            for number in range(1, 4)
+        ]
+    )
+    draft = PlanDraft(
         days=[
             {
-                "date": "2027-05-09",
+                "date": "2027-05-10",
                 "activities": [
-                    "Outside trip dates and should be rejected.",
-                    "Choose a different route option for this day.",
+                    ItineraryActivity(
+                        place_name=name,
+                        action="Review the building and its public exhibits carefully.",
+                        why_it_fits="This connects to the selected history interest.",
+                        logistics="Check the current map and opening details before visiting.",
+                    )
+                    for name in (
+                        "Verified place 1",
+                        "Verified place 2",
+                        "Invented place",
+                    )
                 ],
-            },
-            {
-                "date": "2027-05-11",
-                "activities": [
-                    "Explore a suitable local museum.",
-                    "Take a relaxed break in a public area.",
-                ],
-            },
+            }
         ],
         missing_data=[
             "live_weather",
             "current_prices",
             "opening_hours",
+            "currency_conversion",
             "budget_estimates",
         ],
-    ).model_dump_json()
+    )
+
+    with pytest.raises(TripPlannerError) as error:
+        validate_plan_draft(draft, request, live_info)
+
+    assert error.value.code == ErrorCode.INVALID_OUTPUT
+
+
+def test_missing_data_only_marks_weather_and_currency_when_not_supplied() -> None:
+    request = plan_request()
+    draft = PlanDraft.model_validate_json(valid_draft()).model_copy(
+        update={
+            "missing_data": [
+                "current_prices",
+                "opening_hours",
+                "budget_estimates",
+            ]
+        }
+    )
+    live_info = LiveTravelInfo(
+        weather=[
+            WeatherDay(
+                date=day,
+                temperature_min=10,
+                temperature_max=18,
+                precipitation_probability=5,
+                weather_code=1,
+            )
+            for day in ("2027-05-10", "2027-05-11")
+        ],
+        budget_conversion=CurrencyConversion(
+            from_currency="UAH",
+            to_currency="CZK",
+            amount=Decimal("1000"),
+            rate=Decimal("1"),
+            effective_date=date(2027, 5, 1),
+        ),
+    )
+
+    validate_plan_draft(draft, request, live_info)
+
+    with pytest.raises(TripPlannerError):
+        validate_plan_draft(
+            draft.model_copy(
+                update={
+                    "missing_data": [
+                        *draft.missing_data,
+                        "live_weather",
+                        "currency_conversion",
+                    ]
+                }
+            ),
+            request,
+            live_info,
+        )
+
+
+def test_domain_invalid_dates_get_one_retry_then_safe_error() -> None:
+    invalid_payload = json.loads(valid_draft())
+    invalid_payload["days"][0]["date"] = "2027-05-09"
+    invalid = json.dumps(invalid_payload, ensure_ascii=False)
     provider = SequenceProvider([invalid, invalid])
     settings = Settings()
     orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
@@ -153,9 +267,16 @@ def test_domain_invalid_dates_get_one_retry_then_safe_error() -> None:
             "live_weather",
             "current_prices",
             "opening_hours",
+            "currency_conversion",
             "budget_estimates",
         ],
-        ["live_weather", "current_prices", "opening_hours", "private_note"],
+        [
+            "live_weather",
+            "current_prices",
+            "opening_hours",
+            "currency_conversion",
+            "private_note",
+        ],
     ],
 )
 def test_domain_rejects_duplicate_or_unknown_missing_data(missing_data: list[str]) -> None:
@@ -186,6 +307,7 @@ def test_domain_rejects_estimated_costs_marked_as_unavailable() -> None:
                 "live_weather",
                 "current_prices",
                 "opening_hours",
+                "currency_conversion",
                 "budget_estimates",
             ],
         }
@@ -199,6 +321,22 @@ def test_domain_rejects_estimated_costs_marked_as_unavailable() -> None:
 
     with pytest.raises(TripPlannerError) as error:
         asyncio.run(orchestrator.create(plan_request()))
+
+    assert error.value.code == ErrorCode.INVALID_OUTPUT
+
+
+def test_domain_rejects_model_fabricated_daily_budget_allocation() -> None:
+    payload = PlanDraft.model_validate_json(valid_draft()).model_copy(
+        update={
+            "days": [
+                day.model_copy(update={"daily_budget_limit": Decimal("999")})
+                for day in PlanDraft.model_validate_json(valid_draft()).days
+            ]
+        }
+    )
+
+    with pytest.raises(TripPlannerError) as error:
+        validate_plan_draft(payload, plan_request())
 
     assert error.value.code == ErrorCode.INVALID_OUTPUT
 
@@ -243,35 +381,25 @@ def test_plan_cache_is_owner_scoped_and_returns_fresh_plan_ids() -> None:
 
 
 def test_underplanned_day_gets_one_retry() -> None:
-    underplanned = PlanDraft(
-        days=[
-            {"date": "2027-05-10", "activities": ["Visit a local museum"]},
-            {
-                "date": "2027-05-11",
-                "activities": [
-                    "Explore a different neighborhood at a relaxed pace.",
-                    "Choose a cultural stop after checking current opening details.",
-                ],
-            },
-        ],
-        missing_data=[
-            "live_weather",
-            "current_prices",
-            "opening_hours",
-            "budget_estimates",
-        ],
-    ).model_dump_json()
+    underplanned_payload = json.loads(valid_draft())
+    underplanned_payload["days"][0]["activities"] = (
+        underplanned_payload["days"][0]["activities"][:1]
+    )
+    underplanned_payload["days"][1]["activities"] = (
+        underplanned_payload["days"][1]["activities"][:2]
+    )
+    underplanned = json.dumps(underplanned_payload, ensure_ascii=False)
     provider = SequenceProvider([underplanned, valid_draft()])
     settings = Settings()
     orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
 
     result = asyncio.run(orchestrator.create(plan_request()))
 
-    assert len(result.days[0].activities) == 2
+    assert len(result.days[0].activities) == 3
     assert len(provider.prompts) == 2
     assert "exactly 3 distinct activities per day" in provider.prompts[0]
     assert "domain_validation_failed" in provider.prompts[1]
-    assert "different activities per day" in provider.prompts[1]
+    assert "exactly 3 activities per day" in provider.prompts[1]
 
 
 def test_repeated_day_itinerary_gets_one_retry() -> None:

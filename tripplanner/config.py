@@ -3,7 +3,14 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    AnyHttpUrl,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,7 +22,10 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
-    provider: Literal["mock", "openai_compat", "ollama"] = "mock"
+    provider: Literal["auto", "mock", "openai_compat", "ollama"] = Field(
+        default="auto",
+        validation_alias=AliasChoices("LLM_PROVIDER", "PROVIDER"),
+    )
     app_admin_email: str | None = None
     email_backend: Literal["development", "smtp"] = "development"
     email_from: str | None = None
@@ -43,24 +53,66 @@ class Settings(BaseSettings):
     ai_enabled: bool = True
     ai_jobs_per_user_per_day: int = Field(default=10, ge=1, le=1000)
     max_concurrent_ai_requests: int = Field(default=2, ge=1, le=32)
-    openai_compat_base_url: AnyHttpUrl = "https://api.openai.com/v1"
-    openai_compat_api_key: SecretStr | None = None
-    openai_compat_model: str = "gpt-4o-mini"
+    openai_compat_base_url: AnyHttpUrl = Field(
+        default="https://integrate.api.nvidia.com/v1",
+        validation_alias=AliasChoices(
+            "LLM_BASE_URL", "OPENAI_COMPAT_BASE_URL"
+        ),
+    )
+    openai_compat_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "LLM_API_KEY", "OPENAI_COMPAT_API_KEY"
+        ),
+    )
+    openai_compat_model: str = Field(
+        default="meta/llama-3.1-8b-instruct",
+        validation_alias=AliasChoices("LLM_MODEL", "OPENAI_COMPAT_MODEL"),
+    )
+    openai_compat_free_tier: bool = False
     ollama_base_url: AnyHttpUrl = "http://127.0.0.1:11434/v1"
     ollama_model: str = "qwen2.5:3b"
     ollama_timeout_seconds: float = Field(default=300, gt=0, le=600)
     ollama_overall_deadline_seconds: float = Field(default=330, gt=0, le=600)
     google_maps_api_key: SecretStr | None = None
-    provider_timeout_seconds: float = Field(default=30, gt=0, le=180)
-    overall_deadline_seconds: float = Field(default=45, gt=0, le=240)
+    provider_timeout_seconds: float = Field(
+        default=30,
+        gt=0,
+        le=180,
+        validation_alias=AliasChoices(
+            "LLM_TIMEOUT_SECONDS", "PROVIDER_TIMEOUT_SECONDS"
+        ),
+    )
+    overall_deadline_seconds: float = Field(
+        default=45,
+        gt=0,
+        le=240,
+        validation_alias=AliasChoices(
+            "LLM_OVERALL_DEADLINE_SECONDS", "OVERALL_DEADLINE_SECONDS"
+        ),
+    )
     provider_max_retries: int = Field(default=1, ge=0, le=3)
     provider_retry_base_delay_seconds: float = Field(default=0.25, ge=0, le=5)
     provider_retry_max_delay_seconds: float = Field(default=2, ge=0, le=10)
     circuit_breaker_failure_threshold: int = Field(default=3, ge=1, le=20)
     circuit_breaker_recovery_seconds: float = Field(default=30, gt=0, le=600)
     plan_cache_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
-    max_context_tokens: int = Field(default=3000, ge=128, le=16000)
-    max_output_tokens: int = Field(default=2000, ge=128, le=8000)
+    max_context_tokens: int = Field(
+        default=3000,
+        ge=128,
+        le=16000,
+        validation_alias=AliasChoices(
+            "LLM_MAX_CONTEXT_TOKENS", "MAX_CONTEXT_TOKENS"
+        ),
+    )
+    max_output_tokens: int = Field(
+        default=2000,
+        ge=128,
+        le=8000,
+        validation_alias=AliasChoices(
+            "LLM_MAX_OUTPUT_TOKENS", "MAX_OUTPUT_TOKENS"
+        ),
+    )
     daily_budget_usd: Decimal = Field(default=Decimal("5.00"), gt=0, max_digits=10, decimal_places=4)
     input_cost_per_million_tokens: Decimal = Field(
         default=Decimal("0"), ge=0, max_digits=10, decimal_places=4
@@ -105,7 +157,15 @@ class Settings(BaseSettings):
             + self.output_cost_per_million_tokens
             > 0
         )
-        return self.recorded_mode == "replay" or (has_key and has_prices)
+        return self.recorded_mode == "replay" or (
+            has_key and (has_prices or self.openai_compat_free_tier)
+        )
+
+    @property
+    def default_provider_mode(self) -> Literal["mock", "openai_compat", "ollama"]:
+        if self.provider != "auto":
+            return self.provider
+        return "openai_compat" if self.openai_compat_available else "mock"
 
     @property
     def ollama_available(self) -> bool:
@@ -138,15 +198,20 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL is required when STORAGE_BACKEND=postgres")
         if self.provider == "openai_compat" and self.recorded_mode != "replay":
             if self.openai_compat_api_key is None or not self.openai_compat_api_key.get_secret_value().strip():
-                raise ValueError("OPENAI_COMPAT_API_KEY is required for the openai_compat provider")
+                raise ValueError(
+                    "OPENAI_COMPAT_API_KEY is required for the openai_compat "
+                    "provider (or set LLM_API_KEY)"
+                )
             if not self.openai_compat_model.strip():
                 raise ValueError("OPENAI_COMPAT_MODEL must not be blank")
             if (
-                self.recorded_mode != "replay"
-                and self.input_cost_per_million_tokens + self.output_cost_per_million_tokens <= 0
+                not self.openai_compat_free_tier
+                and self.input_cost_per_million_tokens
+                + self.output_cost_per_million_tokens
+                <= 0
             ):
                 raise ValueError(
-                    "At least one token price must be configured for the openai_compat provider"
+                    "Configure token prices or set OPENAI_COMPAT_FREE_TIER=true for a free-tier account"
                 )
         if self.provider == "ollama" and not self.ollama_available:
             raise ValueError("OLLAMA_MODEL must not be blank for the ollama provider")

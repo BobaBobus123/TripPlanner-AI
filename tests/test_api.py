@@ -65,6 +65,7 @@ def test_compiled_stylesheet_is_served() -> None:
     assert 'href="/assets/app.css"' in page.text
     assert 'id="theme-toggle"' in page.text
     assert 'id="currency-preset"' in page.text
+    assert 'id="fill-example"' in page.text
     assert 'data-trip-length-days="7"' in page.text
     assert 'id="remember-settings"' in page.text
     assert response.status_code == 200
@@ -89,6 +90,22 @@ def test_health_reports_live_provider_without_exposing_credentials() -> None:
     assert response.json()["checks"]["ai_mode"] == "live"
     assert response.json()["checks"]["model"] == settings.openai_compat_model
     assert secret not in response.text
+
+
+def test_auto_mode_selects_configured_cloud_provider_without_calling_it() -> None:
+    settings = Settings(
+        _env_file=None,
+        provider="auto",
+        storage_backend="memory",
+        openai_compat_api_key="test-key-never-return-this",
+        openai_compat_free_tier=True,
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["checks"]["provider"] == "openai_compat"
+    assert "test-key-never-return-this" not in response.text
 
 
 def test_global_provider_mode_can_only_be_changed_by_configured_admin() -> None:
@@ -530,7 +547,8 @@ def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypa
         assert invalid.status_code == 422
 
         edited_days = json.loads(json.dumps(days))
-        edited_days[0]["activities"][0] += " Збережена користувачем примітка."
+        activity = edited_days[0]["activities"][0]
+        activity["action"] += " Збережена користувачем примітка."
         updated = client.put(
             f"/api/v1/jobs/{job_id}/plan",
             json={"expected_version": 1, "days": edited_days},
@@ -684,8 +702,10 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "EventSource" in page.text
     assert "providerNames" in page.text
     assert "innerHTML" not in page.text
-    assert "планувальник пропонує маршрут" in new_trip.text
-    assert "не підключений до чату Copilot" in page.text
+    assert "Маршрут — це рекомендації." in new_trip.text
+    assert "планувальник пропонує маршрут" not in new_trip.text
+    assert 'id="provider-mode"' in page.text
+    assert "планувальник пропонує маршрут" not in page.text
     assert 'list="destination-options"' in new_trip.text
     assert 'id="budget-summary"' in new_trip.text
     assert 'id="preview-destination"' in new_trip.text
