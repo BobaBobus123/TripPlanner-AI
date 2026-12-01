@@ -98,3 +98,29 @@ def test_stdout_handler_emits_only_allowlisted_fields(capsys) -> None:
     assert '"event":"ai_plan_generated"' in output
     assert '"provider":"openai_compat"' in output
     assert "private-api-key" not in output
+
+
+def test_unhandled_failure_log_keeps_request_id_without_exception_details(capsys) -> None:
+    handler = install_stdout_logging()
+    try:
+        record = logging.LogRecord(
+            name="tripplanner",
+            level=logging.ERROR,
+            pathname=__file__,
+            lineno=1,
+            msg="Unhandled request failure",
+            args=(),
+            exc_info=None,
+        )
+        record.request_id = "a8e0732e-d1a0-4e5c-9fdf-154b3c6017e9"
+        record.exception_type = "RuntimeError"
+        record.exception_message = "private diagnostic"
+        handler.emit(record)
+    finally:
+        remove_stdout_logging(handler)
+
+    output = capsys.readouterr().out
+    assert '"event":"unhandled_request_failure"' in output
+    assert '"request_id":"a8e0732e-d1a0-4e5c-9fdf-154b3c6017e9"' in output
+    assert '"exception_type":"RuntimeError"' in output
+    assert "private diagnostic" not in output

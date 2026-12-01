@@ -50,7 +50,9 @@ class PlanOrchestrator:
         self._budget = budget
         self._context_builder = context_builder or ContextBuilder(settings.max_context_tokens)
         self._prompt_renderer = prompt_renderer or PromptRenderer()
-        self._live_travel_service = live_travel_service or LiveTravelService()
+        self._live_travel_service = live_travel_service or LiveTravelService(
+            nominatim_base_url=str(settings.nominatim_base_url)
+        )
         self._fallback_provider = fallback_provider
         self._cache_store = cache_store
         self._provider_fingerprint = provider_fingerprint or settings.provider

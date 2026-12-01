@@ -80,6 +80,170 @@ def test_destination_suggestions_remain_geocodable() -> None:
     asyncio.run(verify())
 
 
+def test_destination_suggestions_use_ukrainian_geocoding_language() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["language"] == "uk"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "name": "Київ",
+                        "latitude": 50.45466,
+                        "longitude": 30.5238,
+                        "country": "Україна",
+                    }
+                ]
+            },
+        )
+
+    suggestions = asyncio.run(
+        LiveTravelService(httpx.MockTransport(handler)).search_destinations("Київ")
+    )
+
+    assert suggestions == ["Київ, Україна"]
+
+
+def test_nominatim_resolves_landmarks_and_open_meteo_returns_weather() -> None:
+    forecast_date = (date.today() + timedelta(days=1)).isoformat()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "name": "Mount Fuji Airport",
+                            "feature_code": "AIRP",
+                            "latitude": 42.62502,
+                            "longitude": -88.4501,
+                            "country_code": "US",
+                        }
+                    ]
+                },
+            )
+        if request.url.host == "nominatim.openstreetmap.org":
+            assert request.url.params["q"] == "Eiffel Tower"
+            assert request.headers["user-agent"].startswith("TripPlanner-AI/")
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "lat": "48.8582599",
+                        "lon": "2.2945006",
+                        "address": {"country_code": "fr"},
+                    }
+                ],
+            )
+        if request.url.host == "api.open-meteo.com":
+            assert request.url.params["latitude"] == "48.8582599"
+            assert request.url.params["longitude"] == "2.2945006"
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": [forecast_date],
+                        "weather_code": [1],
+                        "temperature_2m_max": [12],
+                        "temperature_2m_min": [7],
+                        "precipitation_probability_max": [10],
+                    }
+                },
+            )
+        return httpx.Response(200, json={"elements": []})
+
+    info = asyncio.run(
+        LiveTravelService(httpx.MockTransport(handler)).collect(
+            PlanRequest(
+                destination="Eiffel Tower",
+                start_date=forecast_date,
+                end_date=forecast_date,
+                currency="EUR",
+                budget=500,
+                traveler_count=1,
+            )
+        )
+    )
+
+    assert info.latitude == 48.8582599
+    assert info.longitude == 2.2945006
+    assert [day.date.isoformat() for day in info.weather] == [forecast_date]
+    assert "Open-Meteo" in info.sources
+    assert "© OpenStreetMap contributors (Nominatim)" in info.sources
+
+
+def test_coordinate_destination_skips_geocoding() -> None:
+    forecast_date = (date.today() + timedelta(days=1)).isoformat()
+    hosts: set[str] = set()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.add(request.url.host)
+        if request.url.host == "api.open-meteo.com":
+            assert request.url.params["latitude"] == "48.8583"
+            assert request.url.params["longitude"] == "2.2945"
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": [forecast_date],
+                        "weather_code": [1],
+                        "temperature_2m_max": [12],
+                        "temperature_2m_min": [7],
+                        "precipitation_probability_max": [10],
+                    }
+                },
+            )
+        return httpx.Response(200, json={"elements": []})
+
+    info = asyncio.run(
+        LiveTravelService(httpx.MockTransport(handler)).collect(
+            PlanRequest(
+                destination="48.8583, 2.2945",
+                start_date=forecast_date,
+                end_date=forecast_date,
+                currency="EUR",
+                budget=500,
+                traveler_count=1,
+            )
+        )
+    )
+
+    assert info.latitude == 48.8583
+    assert info.longitude == 2.2945
+    assert [day.date.isoformat() for day in info.weather] == [forecast_date]
+    assert "geocoding-api.open-meteo.com" not in hosts
+    assert "nominatim.openstreetmap.org" not in hosts
+
+
+def test_out_of_range_coordinate_destination_is_not_used_for_weather() -> None:
+    hosts: set[str] = set()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.add(request.url.host)
+        if request.url.host == "geocoding-api.open-meteo.com":
+            return httpx.Response(200, json={"results": []})
+        if request.url.host == "nominatim.openstreetmap.org":
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"elements": []})
+
+    info = asyncio.run(
+        LiveTravelService(httpx.MockTransport(handler)).collect(
+            PlanRequest(
+                destination="91, 0",
+                start_date=date.today() + timedelta(days=1),
+                end_date=date.today() + timedelta(days=1),
+                currency="EUR",
+                budget=500,
+                traveler_count=1,
+            )
+        )
+    )
+
+    assert info.weather == []
+    assert "api.open-meteo.com" not in hosts
+
+
 def test_currency_conversion_uses_country_currency_and_reference_rate() -> None:
     forecast_date = (date.today() + timedelta(days=1)).isoformat()
 
