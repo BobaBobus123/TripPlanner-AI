@@ -16,6 +16,7 @@ from tripplanner.models import (
     PlanRequest,
 )
 from tripplanner.providers.mock import MockProvider
+from tripplanner.services.city_guides import city_guide_places
 
 
 def request() -> PlanRequest:
@@ -49,6 +50,19 @@ def test_itinerary_schema_rejects_unstructured_activity_text() -> None:
         date="2027-05-10",
         activities=["Старий текстовий пункт для сумісного перегляду."],
     ).activities
+    assert ItineraryDay.model_validate(
+        {
+            "date": "2027-05-10",
+            "activities": [
+                {
+                    "place_name": "Старий музей",
+                    "action": "Огляньте доступні зали музею.",
+                    "why_it_fits": "Це відповідає культурним інтересам.",
+                    "logistics": "Перевірте актуальний маршрут.",
+                }
+            ],
+        }
+    ).activities[0].time_block == "flexible"
 
 
 def test_daily_budget_allocation_preserves_cents_across_all_days() -> None:
@@ -116,6 +130,11 @@ def test_mock_plan_contains_distinct_actions_and_respects_user_interests() -> No
     assert len({activity.place_name for activity in activities}) == 3
     assert len({activity.action for activity in activities}) == 3
     assert all("історія" in activity.why_it_fits for activity in activities)
+    assert [activity.time_block for activity in activities] == [
+        "morning",
+        "midday",
+        "afternoon",
+    ]
     assert any("обмеження" in tip for tip in draft.travel_tips)
     assert draft.days[0].daily_budget_limit == 1000
 
@@ -144,8 +163,43 @@ def test_mock_has_specific_offline_routes_for_supported_cities(
     assert len(draft.days[0].activities) == 3
     assert known_place in {activity.place_name for activity in draft.days[0].activities}
     assert all(
-        "перевірте маршрут" in activity.logistics
-        and "ціни квитків" in activity.logistics
+        "перевірте маршрут" in activity.logistics.casefold()
+        and "години" in activity.logistics.casefold()
+        for activity in draft.days[0].activities
+    )
+
+
+@pytest.mark.parametrize(
+    ("destination", "interest"),
+    [
+        (city, interest)
+        for city in ("Прага", "Барселона", "Краків", "Львів")
+        for interest in ("місцева кухня", "місцеві ринки й кава")
+    ],
+)
+def test_mock_matches_local_cuisine_to_named_food_places(
+    destination: str, interest: str
+) -> None:
+    payload = request().model_copy(
+        update={"destination": destination, "interests": [interest]}
+    )
+    provider = MockProvider(Settings())
+
+    async def generate() -> PlanDraft:
+        completion = await provider.generate(payload)
+        return PlanDraft.model_validate_json(completion.content)
+
+    draft = asyncio.run(generate())
+
+    assert len(draft.days[0].activities) == 3
+    selected_names = {activity.place_name for activity in draft.days[0].activities}
+    selected_places = [
+        place for place in city_guide_places(destination) if place.name in selected_names
+    ]
+    assert len(selected_places) == 3
+    assert all(place.category == "food" for place in selected_places)
+    assert all(
+        "місцеві смаки" in activity.why_it_fits
         for activity in draft.days[0].activities
     )
 

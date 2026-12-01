@@ -1,0 +1,87 @@
+<section class="page-view" id="dashboard-page" data-view="dashboard">
+              <div class="welcome-panel">
+                <div class="welcome-copy">
+                  <p class="eyebrow">ДОРОГА ПОЧИНАЄТЬСЯ ТУТ</p>
+                  <h2 id="dashboard-welcome">Куди вирушимо цього разу?</h2>
+                  <p>Задайте напрямок і дати — ми допоможемо скласти зрозумілий план, до якого зручно повертатися.</p>
+                  <a class="button light" href="/new" data-nav>＋ Спланувати подорож</a>
+                </div>
+                <div class="welcome-art" aria-hidden="true"><span class="welcome-pin">Т</span></div>
+              </div>
+
+              <div class="stats-grid" aria-label="Підсумок подорожей">
+                <article class="stat-card">
+                  <span class="stat-icon" aria-hidden="true">▤</span>
+                  <div><p>Усього подорожей</p><strong id="trip-count">0</strong></div>
+                </article>
+                <article class="stat-card">
+                  <span class="stat-icon" aria-hidden="true">◷</span>
+                  <div><p>Зараз у роботі</p><strong id="active-count">0</strong></div>
+                </article>
+                <article class="stat-card">
+                  <span class="stat-icon" aria-hidden="true">↗</span>
+                  <div><p>Останній напрямок</p><strong id="last-trip-destination">Ще не обрано</strong></div>
+                </article>
+              </div>
+
+              <section class="card provider-settings" id="account-provider-settings" aria-labelledby="account-provider-settings-title" hidden>
+                <div class="section-heading">
+                  <h2 id="account-provider-settings-title">Мій режим планування</h2>
+                  <span class="status-pill" id="account-provider-mode-pill"></span>
+                </div>
+                <p class="provider-settings-copy">Виберіть, чим створювати нові маршрути саме у вашому акаунті. Уже створені подорожі не зміняться.</p>
+                <div class="provider-controls">
+                  <div class="provider-control">
+                    <label for="account-provider-mode">Генератор для моїх подорожей</label>
+                    <select id="account-provider-mode">
+                      <option value="mock">Mock · без зовнішнього AI API</option>
+                      <option value="ollama">Ollama · локальна AI-модель</option>
+                      <option value="openai_compat">Хмарна OpenAI-сумісна модель</option>
+                    </select>
+                  </div>
+                  <button type="button" class="button" id="save-account-provider-mode">Зберегти для акаунта</button>
+                </div>
+                <p class="provider-settings-status" id="account-provider-settings-status" role="status" aria-live="polite"></p>
+              </section>
+
+              <section class="card provider-settings" id="provider-settings" aria-labelledby="provider-settings-title" hidden>
+                <div class="section-heading">
+                  <h2 id="provider-settings-title">Режим планування</h2>
+                  <span class="status-pill" id="provider-mode-pill"></span>
+                </div>
+                  <p class="provider-settings-copy">Оберіть генератор для нових подорожей. Уже створені плани режим не змінить.</p>
+                <div class="provider-controls" id="provider-controls" hidden>
+                  <div class="provider-control">
+                    <label for="provider-mode">Генератор плану</label>
+                    <select id="provider-mode">
+                      <option value="mock">Шаблонний план · без AI API</option>
+                      <option value="ollama">Ollama · локальна AI-модель</option>
+                      <option value="openai_compat">Хмарна AI-модель</option>
+                    </select>
+                  </div>
+                  <button type="button" class="button" id="save-provider-mode">Зберегти режим</button>
+                </div>
+                <p class="provider-settings-status" id="provider-settings-status" role="status" aria-live="polite"></p>
+              </section>
+
+              <div class="section-heading">
+                <h2>Останні подорожі</h2>
+                <a class="text-link" href="/trips" data-nav>Усі подорожі →</a>
+              </div>
+              <div class="trip-grid" id="dashboard-trip-list"></div>
+              <div class="empty-state" id="dashboard-empty" hidden>
+                <span class="empty-icon" aria-hidden="true">＋</span>
+                <h3>Тут з’явиться ваша перша подорож</h3>
+                <p>Додайте напрямок, дати й побажання — решту можна спокійно перевірити перед створенням плану.</p>
+                <a class="button" href="/new" data-nav>Створити першу подорож</a>
+              </div>
+
+              <section class="card account-danger-zone" aria-labelledby="account-danger-title">
+                <div>
+                  <p class="eyebrow">КЕРУВАННЯ ДАНИМИ</p>
+                  <h2 id="account-danger-title">Видалення облікового запису</h2>
+                  <p class="hint">Обліковий запис, усі подорожі, плани, їхні версії та активні сеанси буде видалено без можливості відновлення.</p>
+                </div>
+                <button type="button" class="button danger-button" id="delete-account-open">Видалити акаунт і дані</button>
+              </section>
+            </section>

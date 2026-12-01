@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TripPlanner AI — планування подорожі</title>
+    <script>
+      try {
+        const savedTheme = localStorage.getItem("tripplanner:theme");
+        document.documentElement.dataset.theme =
+          savedTheme === "light" || savedTheme === "dark"
+            ? savedTheme
+            : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch {
+        document.documentElement.dataset.theme = "light";
+      }
+    </script>
+    <link rel="stylesheet" href="/assets/css/styles.css">
+  </head>
+  <body>
+    <div class="site-shell tw-antialiased" id="site-shell">
+      <aside class="sidebar" aria-label="Головна навігація">
+        <a class="brand" href="/dashboard" data-nav>
+          <span class="brand-mark" aria-hidden="true">Т</span>
+          <span class="brand-copy"><strong>TripPlanner AI</strong><small>Подорожі без метушні</small></span>
+        </a>
+        <p class="nav-label">МЕНЮ</p>
+        <nav class="primary-nav">
+          <a class="nav-link" href="/dashboard" data-nav data-page-link="dashboard"><span class="nav-icon" aria-hidden="true">⌂</span>Огляд</a>
+          <a class="nav-link" href="/trips" data-nav data-page-link="trips"><span class="nav-icon" aria-hidden="true">▤</span>Мої подорожі</a>
+          <a class="nav-link" href="/new" data-nav data-page-link="new"><span class="nav-icon" aria-hidden="true">＋</span>Створити план</a>
+        </nav>
+        <a class="button sidebar-create" href="/new" data-nav>＋ Нова подорож</a>
+        <div class="sidebar-note">
+          <strong>Сплануйте у своєму темпі</strong>
+          <p>Ваші маршрути зберігаються в обліковому записі, щоб ви могли повернутися до них пізніше.</p>
+        </div>
+      </aside>
+
+      <div class="main-panel">
+        <header class="topbar">
+          <div class="topbar-title">
+            <p class="eyebrow" id="page-eyebrow">Ваш простір</p>
+            <h1 id="page-title">Огляд подорожей</h1>
+          </div>
+          <div class="topbar-actions">
+            <button type="button" class="button secondary small theme-toggle" id="theme-toggle" aria-pressed="false">
+              <span id="theme-icon" aria-hidden="true">☾</span>
+              <span id="theme-label">Темна тема</span>
+            </button>
+            <span id="theme-status" class="tw-sr-only" role="status" aria-live="polite"></span>
+            <div class="account-actions" id="account-actions" hidden>
+              <span class="avatar" id="avatar-initial" aria-hidden="true"></span>
+              <span class="account-email" id="account-email"></span>
+              <button type="button" class="button secondary small" id="logout-button">Вийти</button>
+            </div>
+          </div>
+        </header>
+
+        <main class="content">
+          <div class="service-bar">
+            <p class="service-state" id="service-state" role="status" aria-live="polite">Перевіряємо доступність сервісу…</p>
+            <button type="button" class="button secondary service-check" id="check-service">Перевірити з’єднання</button>
+            <p class="ai-mode-note" id="ai-mode-note"></p>
+          </div>
+
+          <div id="auth-fragment-slot"></div>
+
+          <div id="workspace" hidden><div id="workspace-pages"></div></div>
+        </main>
+      </div>
+
+      <div id="shared-dialog-slot"></div>
+    </div>
+    <script type="module">
+      const pageFiles = [
+        ["auth-shell.html", "#auth-fragment-slot", "replace"],
+        ["login.html", "#auth-pages", "append"],
+        ["register.html", "#auth-pages", "append"],
+        ["verify-email.html", "#auth-pages", "append"],
+        ["forgot-password.html", "#auth-pages", "append"],
+        ["reset-password.html", "#auth-pages", "append"],
+        ["dashboard.html", "#workspace-pages", "append"],
+        ["trips.html", "#workspace-pages", "append"],
+        ["new-trip.html", "#workspace-pages", "append"],
+        ["trip-detail.html", "#workspace-pages", "append"],
+        ["dialogs.html", "#shared-dialog-slot", "replace"]
+      ];
+
+      try {
+        const pages = await Promise.all(pageFiles.map(async ([file, selector]) => {
+          const response = await fetch(`/assets/pages/${file}`, {cache: "no-cache"});
+          if (!response.ok) throw new Error(`Could not load UI page ${file}.`);
+          return [selector, await response.text()];
+        }));
+        for (const [index, [selector, markup]] of pages.entries()) {
+          const target = document.querySelector(selector);
+          if (!target) throw new Error(`UI container ${selector} is missing.`);
+          const fragment = document.createRange().createContextualFragment(markup);
+          if (pageFiles[index][2] === "replace") target.replaceChildren(fragment);
+          else target.append(fragment);
+        }
+        await import("/assets/js/app.js");
+      } catch (error) {
+        const content = document.querySelector(".content");
+        const message = document.createElement("p");
+        message.className = "notice error";
+        message.setAttribute("role", "alert");
+        message.textContent = "Не вдалося завантажити сторінки застосунку. Оновіть сторінку або перевірте з’єднання.";
+        content.append(message);
+        console.error("TripPlanner UI initialization failed.", error);
+      }
+    </script>
+  </body>
+</html>

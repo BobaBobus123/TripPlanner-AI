@@ -1,7 +1,12 @@
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
+import os
 import re
+import secrets
+import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,6 +17,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -29,6 +35,7 @@ from tripplanner.email import (
 from tripplanner.errors import ErrorCode, TripPlannerError, error_response
 from tripplanner.models import (
     DestinationSearchResponse,
+    DemoAccessRequest,
     DeleteAccountRequest,
     GoogleMapsInfo,
     ItineraryActivity,
@@ -48,7 +55,12 @@ from tripplanner.models import (
     ResendVerificationRequest,
     VerifyEmailRequest,
 )
-from tripplanner.observability import install_jsonl_logging, remove_jsonl_logging
+from tripplanner.observability import (
+    install_jsonl_logging,
+    install_stdout_logging,
+    remove_jsonl_logging,
+    remove_stdout_logging,
+)
 from tripplanner.providers.factory import create_provider, provider_fingerprint
 from tripplanner.storage.postgres import PostgresDatabase, initialize_schema
 from tripplanner.storage.store import (
@@ -62,6 +74,7 @@ from tripplanner.services.google_maps import GoogleMapsService
 from tripplanner.services.trip_planning import TripPlanningService
 from tripplanner.ui import index_page
 from tripplanner.worker import JobWorker
+from tripplanner.ai.prompt import PROMPT_VERSION
 
 logger = logging.getLogger("tripplanner")
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
@@ -83,6 +96,33 @@ SAFE_ERROR_FIELDS = {
     "expected_version",
 }
 TERMINAL_JOB_STATUSES = {"completed", "failed", "cancelled", "interrupted"}
+PUBLIC_AUTH_PATHS = {
+    "/api/v1/auth/register",
+    "/api/v1/auth/verify-email",
+    "/api/v1/auth/resend-verification",
+    "/api/v1/auth/password-reset",
+    "/api/v1/auth/password-reset/confirm",
+    "/api/v1/auth/login",
+    "/api/v1/demo/access",
+}
+
+
+def _commit_hash() -> str:
+    render_commit = os.environ.get("RENDER_GIT_COMMIT", "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{7,40}", render_commit):
+        return render_commit[:12].lower()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=1,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    commit = result.stdout.strip()
+    return commit if re.fullmatch(r"[0-9a-fA-F]{7,40}", commit) else "unknown"
 
 
 def create_app(
@@ -91,6 +131,7 @@ def create_app(
     email_sender: VerificationMailer | None = None,
 ) -> FastAPI:
     app_settings = settings or Settings()
+    commit_hash = _commit_hash()
     database = (
         PostgresDatabase(app_settings)
         if app_settings.storage_backend == "postgres"
@@ -111,7 +152,10 @@ def create_app(
     async def lifespan(app: FastAPI):
         worker_task: asyncio.Task[None] | None = None
         log_handler = install_jsonl_logging(app_settings)
+        stdout_handler = None
         try:
+            if app_settings.app_env == "production":
+                stdout_handler = install_stdout_logging()
             try:
                 if database is not None:
                     await database.open()
@@ -143,6 +187,8 @@ def create_app(
                     await repository.close()
         finally:
             remove_jsonl_logging(log_handler)
+            if stdout_handler is not None:
+                remove_stdout_logging(stdout_handler)
 
     app = FastAPI(
         title="TripPlanner AI — планування подорожей",
@@ -150,6 +196,22 @@ def create_app(
         version="0.2.0",
         lifespan=lifespan,
     )
+    if app_settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=app_settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=[
+                "Content-Type",
+                "Idempotency-Key",
+                "Last-Event-ID",
+                "X-CSRF-Token",
+                "X-Demo-Token",
+                "X-Request-ID",
+            ],
+            expose_headers=["Location", "Retry-After", "X-Request-ID"],
+        )
     app.mount(
         "/assets",
         StaticFiles(directory=Path(__file__).parent / "static"),
@@ -227,6 +289,35 @@ def create_app(
         candidate = request.headers.get("X-Request-ID", "")
         request_id = candidate if REQUEST_ID_PATTERN.fullmatch(candidate) else str(uuid4())
         request.state.request_id = request_id
+        demo_secret = (
+            app_settings.demo_token.get_secret_value()
+            if app_settings.demo_token is not None
+            else None
+        )
+        protected_api = (
+            request.url.path.startswith("/api/v1/")
+            and request.url.path not in PUBLIC_AUTH_PATHS
+            and request.method != "OPTIONS"
+        )
+        if protected_api and demo_secret is not None:
+            supplied = request.headers.get("X-Demo-Token", "")
+            cookie = request.cookies.get("tripplanner_demo", "")
+            expected_cookie = hmac.new(
+                demo_secret.encode("utf-8"),
+                b"TripPlanner demo access v1",
+                hashlib.sha256,
+            ).hexdigest()
+            token_valid = secrets.compare_digest(
+                supplied.encode("utf-8"), demo_secret.encode("utf-8")
+            )
+            cookie_valid = secrets.compare_digest(cookie, expected_cookie)
+            if not (token_valid or cookie_valid):
+                response = error_response(
+                    request, ErrorCode.DEMO_ACCESS_REQUIRED
+                )
+                response.headers["X-Request-ID"] = request_id
+                response.headers["Referrer-Policy"] = "no-referrer"
+                return response
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -269,6 +360,40 @@ def create_app(
     async def home():
         return index_page()
 
+    @app.post("/api/v1/demo/access", include_in_schema=False)
+    async def grant_demo_access(
+        payload: DemoAccessRequest, response: Response
+    ) -> Response:
+        configured = app_settings.demo_token
+        if configured is None:
+            return Response(status_code=204)
+        expected = configured.get_secret_value()
+        if not secrets.compare_digest(
+            payload.token.encode("utf-8"), expected.encode("utf-8")
+        ):
+            raise TripPlannerError(ErrorCode.DEMO_ACCESS_REQUIRED)
+        secure = (
+            app_settings.session_cookie_secure
+            if app_settings.session_cookie_secure is not None
+            else app_settings.app_env == "production"
+        )
+        cookie_value = hmac.new(
+            expected.encode("utf-8"),
+            b"TripPlanner demo access v1",
+            hashlib.sha256,
+        ).hexdigest()
+        response.set_cookie(
+            "tripplanner_demo",
+            cookie_value,
+            max_age=12 * 60 * 60,
+            httponly=True,
+            secure=secure,
+            samesite="lax",
+            path="/",
+        )
+        response.status_code = 204
+        return response
+
     @app.get("/login", include_in_schema=False)
     @app.get("/register", include_in_schema=False)
     @app.get("/verify-email", include_in_schema=False)
@@ -286,6 +411,8 @@ def create_app(
 
     @app.get("/health", summary="Перевірити стан сервісу")
     async def health():
+        if database is not None:
+            await database.health_check()
         mode = await repository.get_provider_mode(
             app_settings.default_provider_mode
         )
@@ -298,7 +425,10 @@ def create_app(
         }
         return {
             "status": "ok" if app_settings.ai_enabled else "degraded",
+            "commit": commit_hash,
             "checks": {
+                "ready": True,
+                "prompt_version": PROMPT_VERSION,
                 "storage": app_settings.storage_backend,
                 "ai_enabled": app_settings.ai_enabled,
                 "circuit_breaker_scope": (
@@ -588,6 +718,51 @@ def create_app(
         return provider_settings(payload.mode, user)
 
     @app.get(
+        "/api/v1/settings/account-provider",
+        summary="Перевірити особистий режим AI",
+    )
+    async def get_account_provider_settings(
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        default_mode = await repository.get_provider_mode(
+            app_settings.default_provider_mode
+        )
+        account_mode = await repository.get_account_provider_mode(user["id"])
+        mode = account_mode or default_mode
+        return {
+            "mode": mode,
+            "default_mode": default_mode,
+            "uses_global_default": account_mode is None,
+            **provider_settings(mode, user),
+        }
+
+    @app.put(
+        "/api/v1/settings/account-provider",
+        summary="Зберегти особистий режим AI",
+    )
+    async def update_account_provider_settings(
+        payload: ProviderModeRequest,
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        if (
+            payload.mode == "openai_compat"
+            and not app_settings.openai_compat_available
+        ):
+            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
+        if payload.mode == "ollama" and not app_settings.ollama_available:
+            raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
+        await repository.set_account_provider_mode(user["id"], payload.mode)
+        default_mode = await repository.get_provider_mode(
+            app_settings.default_provider_mode
+        )
+        return {
+            "mode": payload.mode,
+            "default_mode": default_mode,
+            "uses_global_default": False,
+            **provider_settings(payload.mode, user),
+        }
+
+    @app.get(
         "/api/v1/destinations/search",
         response_model=DestinationSearchResponse,
         summary="Знайти міста й регіони",
@@ -869,6 +1044,13 @@ def render_plan_markdown(plan: PlanResponse) -> str:
     if plan.missing_data:
         lines.extend(["", "## Дані для перевірки", ""])
         lines.extend(f"- {escape(item)}" for item in plan.missing_data)
+    time_blocks = {
+        "morning": "Ранок",
+        "midday": "Середина дня",
+        "afternoon": "Після обіду",
+        "evening": "Вечір",
+        "flexible": "Час не задано",
+    }
     for day in plan.days:
         lines.extend(["", f"## {day.date.isoformat()}", ""])
         if day.daily_budget_limit is not None:
@@ -880,7 +1062,8 @@ def render_plan_markdown(plan: PlanResponse) -> str:
             if isinstance(activity, ItineraryActivity):
                 lines.extend(
                     [
-                        f"- **{escape(activity.place_name)}**",
+                        f"- **{time_blocks[activity.time_block]} · "
+                        f"{escape(activity.place_name)}**",
                         f"  - Що зробити: {escape(activity.action)}",
                         f"  - Чому підходить: {escape(activity.why_it_fits)}",
                         f"  - Логістика: {escape(activity.logistics)}",

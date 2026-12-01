@@ -226,6 +226,34 @@ class SQLiteTripPlannerStore:
                 (mode, _to_iso(_utc_now())),
             )
 
+    async def get_account_provider_mode(self, user_id: str) -> str | None:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT setting_value FROM app_settings
+                WHERE setting_key = ?
+                """,
+                (f"account_provider_mode:{user_id}",),
+            ).fetchone()
+            return row["setting_value"] if row else None
+
+    async def set_account_provider_mode(self, user_id: str, mode: str) -> None:
+        with self._lock, self._transaction():
+            self._connection.execute(
+                """
+                INSERT INTO app_settings (setting_key, setting_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT (setting_key) DO UPDATE SET
+                    setting_value = excluded.setting_value,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    f"account_provider_mode:{user_id}",
+                    mode,
+                    _to_iso(_utc_now()),
+                ),
+            )
+
     async def register_user(self, email: str, password_hash: str) -> dict[str, Any] | None:
         with self._lock, self._transaction():
             user_id = str(uuid4())
@@ -268,6 +296,10 @@ class SQLiteTripPlannerStore:
 
     async def delete_user(self, user_id: str) -> bool:
         with self._lock, self._transaction():
+            self._connection.execute(
+                "DELETE FROM app_settings WHERE setting_key = ?",
+                (f"account_provider_mode:{user_id}",),
+            )
             cursor = self._connection.execute(
                 "DELETE FROM users WHERE id = ?",
                 (user_id,),

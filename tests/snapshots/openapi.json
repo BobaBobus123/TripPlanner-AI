@@ -55,6 +55,7 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,15}0*$)\\d{0,12}\\.\\d{0,2}0*$)",
             "title": "Amount",
             "type": "string"
           },
@@ -69,6 +70,7 @@
             "type": "string"
           },
           "rate": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,15}0*$)\\d{0,6}\\.\\d{0,8}0*$)",
             "title": "Rate",
             "type": "string"
           },
@@ -280,6 +282,17 @@
             "title": "Place Name",
             "type": "string"
           },
+          "time_block": {
+            "enum": [
+              "morning",
+              "midday",
+              "afternoon",
+              "evening",
+              "flexible"
+            ],
+            "title": "Time Block",
+            "type": "string"
+          },
           "why_it_fits": {
             "maxLength": 200,
             "minLength": 8,
@@ -289,6 +302,7 @@
         },
         "required": [
           "place_name",
+          "time_block",
           "action",
           "why_it_fits",
           "logistics"
@@ -321,6 +335,7 @@
                 "type": "number"
               },
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -342,6 +357,7 @@
                 "type": "number"
               },
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -379,6 +395,7 @@
           "daily_budget_limit": {
             "anyOf": [
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -396,6 +413,7 @@
           "estimated_cost": {
             "anyOf": [
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -865,6 +883,7 @@
                 "type": "number"
               },
               {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               }
             ],
@@ -956,6 +975,7 @@
         "additionalProperties": false,
         "properties": {
           "budget": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Budget",
             "type": "string"
           },
@@ -2021,6 +2041,64 @@
           }
         },
         "summary": "Отримати версії плану"
+      }
+    },
+    "/api/v1/settings/account-provider": {
+      "get": {
+        "operationId": "get_account_provider_settings_api_v1_settings_account_provider_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Account Provider Settings Api V1 Settings Account Provider Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Перевірити особистий режим AI"
+      },
+      "put": {
+        "operationId": "update_account_provider_settings_api_v1_settings_account_provider_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Account Provider Settings Api V1 Settings Account Provider Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Зберегти особистий режим AI"
       }
     },
     "/api/v1/settings/provider": {

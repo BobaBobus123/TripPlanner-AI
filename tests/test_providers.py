@@ -109,7 +109,7 @@ def test_ollama_provider_uses_local_model_without_cloud_pricing() -> None:
             schema["$defs"]["PlanDraftDay"]["properties"]["activities"]["items"][
                 "required"
             ]
-        ) == {"place_name", "action", "why_it_fits", "logistics"}
+        ) == {"place_name", "time_block", "action", "why_it_fits", "logistics"}
         assert "travel_tips" in schema["required"]
         return httpx.Response(
             200,

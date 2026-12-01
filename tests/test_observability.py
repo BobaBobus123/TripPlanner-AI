@@ -1,7 +1,11 @@
 import json
 import logging
 
-from tripplanner.observability import AllowlistedJsonlHandler
+from tripplanner.observability import (
+    AllowlistedJsonlHandler,
+    install_stdout_logging,
+    remove_stdout_logging,
+)
 
 
 def test_jsonl_handler_writes_only_allowlisted_event_fields(tmp_path) -> None:
@@ -62,3 +66,35 @@ def test_jsonl_handler_rotates_bounded_files(tmp_path) -> None:
 
     assert (tmp_path / "app.jsonl").exists()
     assert (tmp_path / "app.jsonl.1").exists()
+
+
+def test_stdout_handler_emits_only_allowlisted_fields(capsys) -> None:
+    handler = install_stdout_logging()
+    try:
+        record = logging.LogRecord(
+            name="tripplanner.ai",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="AI plan generated",
+            args=(),
+            exc_info=None,
+        )
+        record.prompt_version = "plan-v7"
+        record.provider = "openai_compat"
+        record.input_tokens = 20
+        record.output_tokens = 30
+        record.cost_usd_estimate = "0.001"
+        record.latency_ms = 25.0
+        record.total_duration_ms = 30.0
+        record.validation_attempt = 1
+        record.context_hash = "b" * 64
+        record.api_key = "private-api-key"
+        handler.emit(record)
+    finally:
+        remove_stdout_logging(handler)
+
+    output = capsys.readouterr().out
+    assert '"event":"ai_plan_generated"' in output
+    assert '"provider":"openai_compat"' in output
+    assert "private-api-key" not in output

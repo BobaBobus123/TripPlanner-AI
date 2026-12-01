@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
+    demo_token: SecretStr | None = None
+    cors_allowed_origins: str = ""
     provider: Literal["auto", "mock", "openai_compat", "ollama"] = Field(
         default="auto",
         validation_alias=AliasChoices("LLM_PROVIDER", "PROVIDER"),
@@ -146,6 +148,41 @@ class Settings(BaseSettings):
             raise ValueError("EMAIL_FROM must be a non-empty single-line address")
         return value.strip() if value else None
 
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def validate_cors_origins(cls, value: str) -> str:
+        origins = [origin.strip() for origin in value.split(",") if origin.strip()]
+        for origin in origins:
+            try:
+                parsed = urlsplit(origin)
+                _ = parsed.port
+            except ValueError as exc:
+                raise ValueError(
+                    "CORS_ALLOWED_ORIGINS must contain explicit HTTP(S) origins"
+                ) from exc
+            if (
+                "*" in origin
+                or parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.path not in {"", "/"}
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError(
+                    "CORS_ALLOWED_ORIGINS must contain explicit HTTP(S) origins"
+                )
+        return ",".join(dict.fromkeys(origins))
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [
+            origin
+            for origin in self.cors_allowed_origins.split(",")
+            if origin
+        ]
+
     @property
     def openai_compat_available(self) -> bool:
         has_key = bool(
@@ -176,12 +213,6 @@ class Settings(BaseSettings):
         if (
             self.app_env == "production"
             and self.email_backend == "smtp"
-            and urlsplit(str(self.public_base_url)).scheme != "https"
-        ):
-            raise ValueError("PUBLIC_BASE_URL must use HTTPS in production")
-        if (
-            self.app_env == "production"
-            and self.email_backend == "smtp"
             and not self.smtp_starttls
         ):
             raise ValueError("SMTP_STARTTLS must be enabled in production")
@@ -192,8 +223,18 @@ class Settings(BaseSettings):
                 raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be configured together")
         if self.app_env == "production" and self.storage_backend != "postgres":
             raise ValueError("STORAGE_BACKEND=postgres is required in production")
+        if (
+            self.app_env == "production"
+            and urlsplit(str(self.public_base_url)).scheme != "https"
+        ):
+            raise ValueError("PUBLIC_BASE_URL must use HTTPS in production")
         if self.app_env == "production" and self.session_cookie_secure is False:
             raise ValueError("SESSION_COOKIE_SECURE cannot be disabled in production")
+        if self.app_env == "production" and (
+            self.demo_token is None
+            or len(self.demo_token.get_secret_value()) < 32
+        ):
+            raise ValueError("DEMO_TOKEN with at least 32 characters is required in production")
         if self.storage_backend == "postgres" and self.database_url is None:
             raise ValueError("DATABASE_URL is required when STORAGE_BACKEND=postgres")
         if self.provider == "openai_compat" and self.recorded_mode != "replay":

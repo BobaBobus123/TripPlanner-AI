@@ -25,6 +25,7 @@ MissingDataLabel = Literal[
     "currency_conversion",
     "budget_estimates",
 ]
+TimeBlock = Literal["morning", "midday", "afternoon", "evening", "flexible"]
 
 
 class RegisterRequest(StrictModel):
@@ -51,6 +52,10 @@ class LoginRequest(StrictModel):
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
             raise ValueError("Invalid email address")
         return normalized
+
+
+class DemoAccessRequest(StrictModel):
+    token: str = Field(default="", max_length=512)
 
 
 class ResendVerificationRequest(StrictModel):
@@ -160,6 +165,7 @@ class ProviderModeRequest(StrictModel):
 
 class ItineraryActivity(StrictModel):
     place_name: str = Field(min_length=2, max_length=140)
+    time_block: TimeBlock
     action: str = Field(min_length=12, max_length=240)
     why_it_fits: str = Field(min_length=8, max_length=200)
     logistics: str = Field(min_length=8, max_length=240)
@@ -176,6 +182,18 @@ class ItineraryDay(StrictModel):
         description="Server-calculated daily share of the user's total budget, not an actual cost estimate.",
     )
     estimated_cost: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_legacy_activity_schedule(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            return value
+        activities = value.get("activities")
+        if isinstance(activities, list):
+            for activity in activities:
+                if isinstance(activity, dict):
+                    activity.setdefault("time_block", "flexible")
+        return value
 
 
 class PlanDraftDay(ItineraryDay):

@@ -1,0 +1,16 @@
+<dialog class="delete-account-dialog" id="delete-account-dialog" aria-labelledby="delete-account-title">
+        <form id="delete-account-form">
+          <p class="eyebrow">ЦЮ ДІЮ НЕ МОЖНА СКАСУВАТИ</p>
+          <h2 id="delete-account-title">Видалити акаунт назавжди?</h2>
+          <p class="hint">Буде безповоротно видалено акаунт і всю збережену історію подорожей. Для підтвердження введіть поточний пароль.</p>
+          <div class="field">
+            <label for="delete-account-password">Поточний пароль</label>
+            <input id="delete-account-password" name="password" type="password" autocomplete="current-password" required maxlength="128" aria-describedby="delete-account-status">
+          </div>
+          <p class="provider-settings-status" id="delete-account-status" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button type="button" class="button secondary" id="delete-account-cancel">Залишити акаунт</button>
+            <button type="submit" class="button danger-button" id="delete-account-submit">Видалити назавжди</button>
+          </div>
+        </form>
+      </dialog>

@@ -16,9 +16,105 @@
 - [Надійність і відмовостійкість](docs/reliability.md)
 - [Оцінювання та eval-кейси](docs/evaluation.md)
 - [Контракт API](docs/api.md)
+- [OpenAPI snapshot](docs/openapi.json)
 - [Розгортання](docs/deployment.md)
 - [Вимірювання провайдера](docs/measurements.md)
 - [Стани інтерфейсу](docs/ui-states.md)
+
+## Render: адреса, вхід і запуск
+
+Публічна адреса після створення Render Web Service: `https://<ім’я-сервісу>.onrender.com` (замініть цей шаблон фактичною URL-адресою у матеріалах захисту). Головна сторінка, `/login`, `/register`, `/assets/*` і `/health` відкриті. Для API потрібні обліковий запис і токен доступу: введіть виданий `DEMO_TOKEN` на формі входу, а потім увійдіть або створіть акаунт. Токен зберігається браузером у захищеному HttpOnly cookie; `/health` його не потребує.
+
+Render запускає рівно один вебпроцес без `--reload` за командою з [Procfile](Procfile), слухаючи `0.0.0.0:$PORT`. Production потребує зовнішній PostgreSQL (наприклад, Neon); увімкніть `RUN_WORKER_IN_WEB=true`, щоб цей єдиний процес обробляв чергу. Вставте `DATABASE_URL`, `DEMO_TOKEN` і `LLM_API_KEY` лише у Render → **Environment**. Не передавайте ключ у браузер і не додавайте його до Git.
+
+### Налаштування Render
+
+1. Створіть PostgreSQL у Neon або сумісному сервісі та збережіть connection string як секрет.
+2. У Render створіть **Web Service** з цього репозиторію, Python runtime 3.11, Build Command `pip install -r requirements.txt`, Start Command `uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT --no-access-log`, Health Check Path `/health/ready`. Render встановить `PORT`; один екземпляр Web Service використовує SQLite тільки локально, а в production обов’язковий PostgreSQL.
+3. Додайте production змінні з таблиці нижче. Для хмарної генерації виберіть `LLM_PROVIDER=openai_compat`, NVIDIA NIM endpoint або інший OpenAI-сумісний endpoint та окремий `LLM_API_KEY`. Встановіть `OPENAI_COMPAT_FREE_TIER=true` лише якщо саме ваш акаунт/модель справді мають безкоштовний тариф; для платного тарифу встановіть `false` і введіть актуальні ціни токенів. Smoke-тест примусово перемикає свій тимчасовий акаунт на `mock`, не витрачаючи хмарні токени.
+4. Згенеруйте довгий випадковий токен локально командою `python -c "import secrets; print(secrets.token_urlsafe(32))"` і вставте результат як `DEMO_TOKEN`. Не надсилайте токен разом зі скриншотами чи логами.
+5. Натисніть **Create Web Service**. Після старту перевірте `/health`, `/health/ready`, увійдіть, створіть план та перегляньте Render **Logs**. Деталі ефемерного диска, sleep, перерваних завдань, оновлення й відкату — у [docs/deployment.md](docs/deployment.md).
+
+Безкоштовний Render має ефемерну файлову систему: сервіс може заснути після простою, а локальні файли, зокрема JSONL-логи, зникають після перезапуску або нового deploy. Production використовує PostgreSQL, тому облікові записи, задачі, квоти й бюджет зберігаються там; зависла задача після завершення lease стає `interrupted`, а не запускається повторно. Без зовнішньої БД локальні дані та квоти не переживають втрату інстансу. Після повернення зі сну перший запит може бути повільним.
+
+### Змінні середовища
+
+Нижче наведені всі runtime-змінні застосунку. Значення для production виділені жирним; альтернативні SMTP, Ollama та Google Maps інтеграції необов’язкові. Render автоматично задає `PORT` і зазвичай `RENDER_GIT_COMMIT`.
+
+| Змінна | Призначення / значення |
+|---|---|
+| `APP_ENV` | `development`, `test` або **`production`** |
+| `HOST`, `PORT` | Хост і порт запуску; production **`0.0.0.0`** та Render `$PORT` |
+| `CORS_ALLOWED_ORIGINS` | Список точних origin через кому; порожнє значення для same-origin UI, `*` заборонений |
+| `DEMO_TOKEN` | **Обов’язковий у production**, випадковий секрет від 32 символів |
+| `PUBLIC_BASE_URL` | Публічна HTTPS-адреса застосунку, наприклад `https://<сервіс>.onrender.com` |
+| `STORAGE_BACKEND` | **`postgres` у production**; локально `sqlite` або `memory` |
+| `DATABASE_URL` | **PostgreSQL connection string**; Render secret |
+| `SQLITE_PATH` | Локальний файл SQLite |
+| `APP_LOG_PATH` | Файл JSONL-журналу; у Render він ефемерний |
+| `APP_LOG_MAX_BYTES`, `APP_LOG_BACKUP_COUNT` | Максимальний розмір JSONL та кількість ротаційних копій |
+| `SESSION_COOKIE_SECURE` | У production **`true`** |
+| `SESSION_TTL_HOURS` | Час життя сесії (типово 336 годин) |
+| `EMAIL_BACKEND`, `EMAIL_FROM` | `development`/`smtp`; SMTP-відправник |
+| `EMAIL_VERIFICATION_TTL_MINUTES`, `PASSWORD_RESET_TTL_MINUTES` | TTL одноразових email-токенів |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | Необов’язковий SMTP; пароль лише як Render secret |
+| `APP_ADMIN_EMAIL` | Необов’язкова адреса адміністратора глобального AI-режиму |
+| `WORKER_POLL_SECONDS`, `WORKER_LEASE_SECONDS` | Частота опитування черги та тривалість lease |
+| `RUN_WORKER_IN_WEB` | **`true` для одного Render Web Service**; для окремого worker залиште `false` |
+| `AI_ENABLED` | **`true`**, аварійне вимкнення генерації — `false` |
+| `AI_JOBS_PER_USER_PER_DAY` | Ліміт нових планів на акаунт/UTC-добу (рекомендовано для демо `3`) |
+| `MAX_CONCURRENT_AI_REQUESTS` | Максимальна паралельність викликів у процесі |
+| `DAILY_BUDGET_USD` | Спільний денний бюджет AI у PostgreSQL |
+| `LLM_PROVIDER` | **`openai_compat`** для хмарного API; `mock` для безключового режиму; `ollama` локально; `auto` — автоматичний вибір |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | OpenAI-сумісний endpoint, секретний ключ і model ID |
+| `OPENAI_COMPAT_FREE_TIER` | `true` тільки для підтверджено безкоштовного тарифу; інакше `false` і задайте ціни |
+| `INPUT_COST_PER_MILLION_TOKENS`, `OUTPUT_COST_PER_MILLION_TOKENS` | Актуальні ціни провайдера для платного режиму |
+| `LLM_TIMEOUT_SECONDS`, `LLM_OVERALL_DEADLINE_SECONDS` | Тайм-аут одного запиту та загальний deadline |
+| `LLM_MAX_CONTEXT_TOKENS`, `LLM_MAX_OUTPUT_TOKENS` | Ліміти контексту та відповіді |
+| `PROVIDER_MAX_RETRIES`, `PROVIDER_RETRY_BASE_DELAY_SECONDS`, `PROVIDER_RETRY_MAX_DELAY_SECONDS` | Межа повторів і backoff |
+| `CIRCUIT_BREAKER_FAILURE_THRESHOLD`, `CIRCUIT_BREAKER_RECOVERY_SECONDS` | Поріг та час відновлення circuit breaker |
+| `PLAN_CACHE_TTL_SECONDS` | TTL перевіреного кешу планів |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_TIMEOUT_SECONDS`, `OLLAMA_OVERALL_DEADLINE_SECONDS` | Необов’язкова локальна/приватна Ollama |
+| `GOOGLE_MAPS_API_KEY` | Необов’язковий серверний ключ Places/Routes |
+| `RECORDED_MODE`, `RECORDED_PATH` | Offline replay/record fixture; у production лишайте `disabled` |
+| `MOCK_FAILURE_MODE`, `MOCK_DELAY_SECONDS` | Тестове відтворення помилок; у production `none` та типова затримка |
+| `RENDER_GIT_COMMIT` | Render задає автоматично; інакше commit читається через `git rev-parse` |
+
+Сумісні застарілі назви: `PROVIDER`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_MODEL`, `PROVIDER_TIMEOUT_SECONDS`, `OVERALL_DEADLINE_SECONDS`, `MAX_CONTEXT_TOKENS`, `MAX_OUTPUT_TOKENS`. Для нових конфігурацій використовуйте назви `LLM_*`.
+
+### Тести та smoke-перевірка Render
+
+```powershell
+python -m pytest -q
+python eval\run.py --k 3
+$env:DEMO_TOKEN = "<той самий токен, що в Render>"
+python scripts\smoke.py https://<сервіс>.onrender.com
+```
+
+Smoke перевіряє health/version, відмову без токена, тестовий вхід, створення та polling одного mock-плану й контрольований `422`. Він створює тимчасовий акаунт у БД; при успіху job виконується mock-провайдером. Повторний запуск створить ще один акаунт і план.
+
+### Чистий запуск, commit і push
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python eval\run.py --k 3
+python -m uvicorn tripplanner.main:app --host 127.0.0.1 --port 8000
+```
+
+В іншому терміналі перевірте `http://127.0.0.1:8000/health` і UI; зупиніть локальний сервер `Ctrl+C`, перевірте `git status --short`, що `.env`, БД, логи та `.venv` не відстежуються, а потім:
+
+```powershell
+git diff --check
+git status --short
+git add <перевірені файли>
+git commit -m "Prepare TripPlanner for Render deployment"
+git push
+```
+
+Після deploy перевірте Render Logs і smoke-тест. Для відкату в Render відкрийте **Events/Deploys**, виберіть останній робочий deploy та використайте **Rollback**; не відкочуйте/не видаляйте PostgreSQL разом із кодом.
 
 ## Локальний запуск
 
@@ -51,11 +147,13 @@ npm install
 npm run build:css
 ```
 
-Компіляція оновить `tripplanner/static/app.css`, який обслуговується застосунком за адресою `/assets/app.css`.
+Компіляція оновить `tripplanner/static/css/styles.css`, який обслуговується застосунком за адресою `/assets/css/styles.css`.
 
 Інтерфейс автоматично враховує системну світлу/темну тему; кнопку у верхній панелі можна використати для перемикання, і вибір буде збережено в браузері. У формі валюти можна вибрати популярний код або ввести власний ISO-код із трьох літер (конвертація не виконується), а кнопки тривалості швидко задають дати поїздки. Побажання мають лічильники. За бажанням можна окремо ввімкнути запам’ятовування форми лише на цьому пристрої; паролі та налаштування AI до неї не потрапляють.
 
 На сторінці `/register` створіть обліковий запис, після чого перейдіть на `/login` і увійдіть. Пошта та зовнішня база для локального запуску не потрібні. У формі натисніть «Заповнити приклад: Львів», перевірте заповнені поля, пройдіть кроки «Подорож» → «Побажання» → «Перевірка» та натисніть «Створити план». Черга, генерація й перевірка відображаються за подіями worker.
+
+Інтерфейс має окремі HTML-шаблони в `tripplanner/static/pages/`, стилі в `tripplanner/static/css/styles.css` та поведінку в `tripplanner/static/js/app.js`. Спільна навігація і стилі залишаються однаковими між сторінками; кожен маршрут (`/login`, `/dashboard`, `/trips`, `/new`, `/trips/{id}`) можна відкривати або оновлювати окремо. FastAPI обслуговує всі ресурси з того самого origin, тому окремий CORS-доступ для інтерфейсу не потрібен.
 
 За замовчуванням SQLite зберігає облікові записи, сесії, налаштування й подорожі у `data/tripplanner.sqlite3`; файл не додається до Git. Локальний worker запускається разом із вебзастосунком. Інтерфейс відновлює поточну задачу після оновлення сторінки, а дані переживають перезапуск сервера.
 
@@ -65,12 +163,12 @@ npm run build:css
 
 За замовчуванням `LLM_PROVIDER=auto`: якщо в `.env` є ключ, автоматично використовується OpenAI-сумісна модель; без ключа застосунок працює на локальному mock-провайдері й не викликає зовнішній AI API. Шаблон `.env.example` уже містить NVIDIA NIM endpoint і модель. Для типового NIM free-tier запуску достатньо вставити ключ у `LLM_API_KEY` і перезапустити сервер. Переконайтеся, що у вашому NVIDIA акаунті доступна вказана модель; якщо ні, задайте доступну модель у `LLM_MODEL`. Для іншого OpenAI-сумісного провайдера замініть також `LLM_BASE_URL`. `OPENAI_COMPAT_FREE_TIER=true` використовуйте лише для справді безкоштовного тарифу; для платного тарифу змініть його на `false` і вкажіть чинні ціни токенів.
 
-Mock формує маршрути з перевірених місць у локальних довідниках чотирьох міст; актуальні ціни й наявність не підтверджуються. Для поїздок до семи днів план містить три активності на день, для довших — дві. Щоб дозволити власнику перемикати режим на сторінці огляду:
+Mock формує маршрути з перевірених місць у локальних довідниках чотирьох міст; актуальні ціни й наявність не підтверджуються. Для поїздок до семи днів план містить три активності на день, для довших — дві. Після входу кожен користувач може у розділі «Мій режим планування» на `/dashboard` вибрати режим лише для свого акаунта; вибір діє для нових маршрутів, а вже створені завдання зберігають свій режим. `APP_ADMIN_EMAIL` потрібен лише для додаткового глобального режиму за замовчуванням.
 
-1. Створіть локальний `.env` на основі `.env.example` (якщо файл уже існує зі старим `LLM_PROVIDER=mock`, змініть його на `LLM_PROVIDER=auto`; файл не додається до Git).
-2. Задайте `APP_ADMIN_EMAIL` як адресу облікового запису власника.
-3. Для NVIDIA NIM достатньо вставити ключ у `LLM_API_KEY`; режим `auto` вибере cloud-модель. Для іншого OpenAI-сумісного API задайте його `LLM_BASE_URL`, доступну `LLM_MODEL` та ключ. Якщо хочете явно зафіксувати провайдера, змініть `LLM_PROVIDER=auto` на `openai_compat`; `LLM_PROVIDER=mock` завжди залишає локальний mock незалежно від наявності ключа.
-4. Перезапустіть сервер і увійдіть під вказаною адресою. На огляді з’явиться глобальний перемикач mock/Ollama/OpenAI; Ollama можна використовувати без хмарного ключа й ціни за токени.
+1. Створіть локальний `.env` на основі `.env.example`; файл не додається до Git. Не перезаписуйте наявний `.env`.
+2. Для NVIDIA NIM задайте серверні `LLM_API_KEY`, `LLM_BASE_URL` і доступну `LLM_MODEL`; для іншого OpenAI-сумісного API замініть endpoint і модель. Також налаштуйте актуальні ціни або підтверджений `OPENAI_COMPAT_FREE_TIER=true`. Ключ не вводиться у форму чи браузер.
+3. Перезапустіть сервер, увійдіть у будь-який акаунт і на `/dashboard` у блоці «Мій режим планування» виберіть mock, Ollama або хмарний режим. Доступні лише налаштовані на сервері варіанти; mock працює без ключа. `LLM_PROVIDER` визначає початковий глобальний режим, якщо акаунт ще не зберіг власний вибір.
+4. `APP_ADMIN_EMAIL` необов’язковий: він відкриває адміністратору окремий глобальний перемикач режиму за замовчуванням. Особистий вибір звичайного користувача не змінює глобальні налаштування.
 
 Ключ зберігається лише на сервері. Старі назви `PROVIDER` і `OPENAI_COMPAT_*` залишаються сумісними, але для нової конфігурації використовуйте `LLM_*`. У хмарний сервіс передаються напрямок, дати, бюджет, кількість мандрівників та побажання з форми. Режим `memory` залишається тимчасовим; SQLite і PostgreSQL зберігають вибір режиму та історію між запусками.
 
@@ -84,9 +182,9 @@ Mock формує маршрути з перевірених місць у ло�
 
 У застосунку є режим Ollama, який викликає модель на комп’ютері через локальний OpenAI-сумісний endpoint. На цьому комп’ютері перевірена модель `qwen2.5:3b`; Ollama показує її розмір як 1,9 ГБ, і повторно завантажувати її не потрібно.
 
-1. Додайте до локального `.env` адресу свого облікового запису в `APP_ADMIN_EMAIL` і перевірте значення `OLLAMA_BASE_URL=http://127.0.0.1:11434/v1` та `OLLAMA_MODEL=qwen2.5:3b`.
+1. Перевірте значення `OLLAMA_BASE_URL=http://127.0.0.1:11434/v1` та `OLLAMA_MODEL=qwen2.5:3b` у серверному `.env`.
 2. Переконайтеся, що Ollama запущена на тому самому комп’ютері/сервері, де працює TripPlanner, і що `ollama list` показує цю модель.
-3. Перезапустіть TripPlanner, увійдіть обліковим записом із `APP_ADMIN_EMAIL`, відкрийте огляд і виберіть «Ollama — локальна модель».
+3. Перезапустіть TripPlanner, увійдіть у свій акаунт, відкрийте огляд і виберіть Ollama у блоці «Мій режим планування».
 4. Створіть новий план. На сторінці результату джерелом буде позначено «Локальна модель Ollama».
 
 Для локального режиму не потрібні хмарний API key і ціни токенів. Вартість запитів до провайдера — $0; залишаються електроенергія, використання ресурсів ПК і місце на диску. Для повільнішої локальної генерації встановлено окремий тайм-аут до 300 секунд (`OLLAMA_TIMEOUT_SECONDS`) і загальний ліміт 330 секунд (`OLLAMA_OVERALL_DEADLINE_SECONDS`). Щоб довгі плани вкладалися в контекст локальної моделі, для поїздок понад 7 днів створюються дві стислі активності на день; для коротших — три. Виклики `127.0.0.1` працюють лише якщо застосунок і Ollama на одному хості. Для Docker або віддаленого сервера потрібна доступна з нього приватна адреса; не виставляйте порт Ollama `11434` відкрито в інтернет. Якість і швидкість залежать від моделі та комп’ютера, а сам факт роботи моделі локально не робить відповіді перевіреними фактами. Перевірте [ліцензію Qwen2.5:3b](https://ollama.com/library/qwen2.5:3b), особливо для комерційного використання.
@@ -122,10 +220,10 @@ Mock формує маршрути з перевірених місць у ло�
 
 ```powershell
 python -m pytest
-python -m scripts.run_eval --k 3
+python eval\run.py --k 3
 ```
 
-Тести й eval за замовчуванням працюють без реальних AI-запитів. Порівняння збережених eval-звітів описано в [документації оцінювання](docs/evaluation.md). Для Ollama задайте `APP_ADMIN_EMAIL`, `OLLAMA_BASE_URL` і встановлену `OLLAMA_MODEL`, а потім виберіть її в режимі AI. Щоб запустити хмарний OpenAI-сумісний endpoint без UI-перемикання, задайте `LLM_PROVIDER=openai_compat`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` і актуальні ціни токенів. Це включає NVIDIA NIM та інші сумісні сервіси; точний model ID і тариф звіряйте у вибраного провайдера. Приклад наведено у файлі [.env.example](.env.example).
+Тести й eval за замовчуванням працюють без реальних AI-запитів. Порівняння збережених eval-звітів описано в [документації оцінювання](docs/evaluation.md). Для Ollama задайте `OLLAMA_BASE_URL` і встановлену `OLLAMA_MODEL`, а потім виберіть її у своєму акаунті. Щоб автоматично використовувати хмарний OpenAI-сумісний endpoint як глобальний режим за замовчуванням, задайте `LLM_PROVIDER=openai_compat`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` і актуальні ціни токенів. Це включає NVIDIA NIM та інші сумісні сервіси; точний model ID і тариф звіряйте у вибраного провайдера. Приклад наведено у файлі [.env.example](.env.example).
 
 ## Безкоштовний PostgreSQL для демо: Neon
 
@@ -183,7 +281,7 @@ python -m tripplanner.worker
 Офлайн-оцінювання (без HTTP і реального API). Результати зберігаються в каталозі `eval/runs/`, який ігнорується Git:
 
 ```powershell
-python -m scripts.run_eval --k 3
+python eval\run.py --k 3
 ```
 
 Для керованого відтворення або запису використовуйте `RECORDED_MODE=replay|record|passthrough`. Режим `record` локально зберігає хеш ключа та згенеровану відповідь. Використовуйте лише синтетичні дані й не публікуйте каталог `recordings/`.

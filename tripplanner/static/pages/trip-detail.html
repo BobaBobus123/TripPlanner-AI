@@ -1,0 +1,33 @@
+<section class="page-view" id="trip-detail-page" data-view="detail" hidden>
+              <div class="detail-heading">
+                <div>
+                  <p class="eyebrow">ПОДОРОЖ</p>
+                  <h2 id="detail-title">Завантажуємо подорож…</h2>
+                  <p id="detail-dates"></p>
+                  <span class="status-pill" id="detail-provider-mode"></span>
+                </div>
+                <a class="button secondary small" href="/trips" data-nav>← До подорожей</a>
+              </div>
+              <section class="card progress-card" id="job-progress" aria-labelledby="progress-title" data-state="queued">
+                <div class="section-heading">
+                  <h2 id="progress-title">Створюємо маршрут</h2>
+                  <span class="status-pill" id="detail-status"></span>
+                </div>
+                <div class="job-summary">
+                  <progress class="indeterminate" id="job-progress-bar" aria-label="План створюється"></progress>
+                  <p class="job-message" id="job-message" role="status" aria-live="polite"></p>
+                </div>
+                <ol class="progress-steps" id="progress-steps" aria-label="Етапи створення плану">
+                  <li data-stage="queued">У черзі</li>
+                  <li data-stage="preparing">Підготовка</li>
+                  <li data-stage="generating">Створення маршруту</li>
+                  <li data-stage="validating">Перевірка плану</li>
+                  <li data-stage="completed">Готовий</li>
+                </ol>
+                <div class="actions">
+                  <button type="button" class="button secondary" id="cancel-job">Скасувати створення</button>
+                </div>
+                <div class="job-result" id="job-result" aria-live="polite"></div>
+                <section id="google-maps-info" class="google-map-info" aria-label="Google Maps: популярні місця й піший маршрут" hidden></section>
+              </section>
+            </section>

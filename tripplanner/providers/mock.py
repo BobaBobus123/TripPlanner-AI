@@ -71,6 +71,10 @@ class MockProvider:
         daily_budgets = request.daily_budget_allocations
         days: list[PlanDraftDay] = []
         seen_routes: set[tuple[str, ...]] = set()
+        time_blocks = {
+            2: ("morning", "afternoon"),
+            3: ("morning", "midday", "afternoon"),
+        }[activity_count]
         for day_index, day in enumerate(trip_dates):
             interest = self._safe_interest(request.interests, day_index)
             route_places = (
@@ -99,22 +103,19 @@ class MockProvider:
                 raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
             seen_routes.add(tuple(sorted(place.name for place in route)))
             activities = []
-            for place in route:
+            for activity_index, place in enumerate(route):
                 action = city_guide_activity(request.destination, place.name)
                 if action is None:
                     raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
                 activities.append(
                     ItineraryActivity(
                         place_name=place.name,
+                        time_block=time_blocks[activity_index],
                         action=action,
-                        why_it_fits=(
-                            self._why_it_fits(place.category, interest)
+                        why_it_fits=self._why_it_fits(
+                            place.category, interest
                         ),
-                        logistics=(
-                            "Збережіть точку на актуальній мапі та перевірте маршрут, "
-                            "доступність, години роботи й ціни квитків перед візитом; "
-                            "ці дані інструментами не підтверджені."
-                        ),
+                        logistics=self._logistics(place.category),
                     )
                 )
             days.append(
@@ -189,15 +190,8 @@ class MockProvider:
         places: list[LivePlace], interest: str, activity_count: int
     ) -> list[LivePlace]:
         normalized = interest.casefold()
-        if any(marker in normalized for marker in ("architecture", "архітект")):
-            preferred_categories = {"architecture", "historic", "district"}
-        elif any(marker in normalized for marker in ("history", "істор", "музе")):
-            preferred_categories = {"historic", "museum", "architecture", "district"}
-        elif any(marker in normalized for marker in ("art", "мистец")):
-            preferred_categories = {"museum", "architecture"}
-        elif any(marker in normalized for marker in ("nature", "природ", "park")):
-            preferred_categories = {"park"}
-        else:
+        preferred_categories = MockProvider._preferred_categories(normalized)
+        if not preferred_categories:
             return places
         preferred = [
             place for place in places if place.category in preferred_categories
@@ -205,18 +199,59 @@ class MockProvider:
         return preferred if len(preferred) >= activity_count else places
 
     @staticmethod
+    def _preferred_categories(interest: str) -> set[str]:
+        for markers, categories in (
+            (("architecture", "архітект"), {"architecture", "historic", "district"}),
+            (("history", "істор", "музе"), {"historic", "museum", "architecture", "district"}),
+            (("art", "мистец"), {"museum", "architecture"}),
+            (("nature", "природ", "park"), {"park"}),
+            (
+                (
+                    "food",
+                    "cuisine",
+                    "гастроном",
+                    "кухн",
+                    "їж",
+                    "їд",
+                    "ринк",
+                    "каф",
+                    "кав",
+                ),
+                {"food"},
+            ),
+        ):
+            if any(marker in interest for marker in markers):
+                return categories
+        return set()
+
+    @staticmethod
     def _why_it_fits(category: str, interest: str) -> str:
-        explanations = {
-            "architecture": "Огляд архітектурних деталей цієї конкретної будівлі відповідає інтересу",
-            "historic": "Ця конкретна історична пам'ятка відповідає інтересу",
-            "district": "Цей названий район дає змогу оглянути міську забудову відповідно до інтересу",
-            "park": "Цей конкретний парк поєднує прогулянку й відпочинок відповідно до інтересу",
-            "museum": "Ця конкретна музейна експозиція відповідає інтересу",
+        interests = interest.casefold()
+        descriptions = {
+            "architecture": "тут можна розглянути фасадні форми й архітектурні деталі",
+            "historic": "це конкретне місце показує історичний шар міста",
+            "district": "у районі можна порівняти міську забудову й її історичні шари",
+            "park": "парк дає окрему зелену паузу в маршруті",
+            "museum": "експозиція дає змогу зосередитися на темі мистецтва чи історії",
+            "food": "ринок або гастрономічна локація дає змогу спробувати місцеві смаки",
         }
-        explanation = explanations.get(category)
-        if explanation is None:
+        description = descriptions.get(category)
+        matching_categories = MockProvider._preferred_categories(interests)
+        if description is None or category not in matching_categories:
             return (
-                f"Офлайн-довідник не має достатньо підтверджених точок саме за інтересом "
-                f"«{interest}»; це перевірена локація для культурного маршруту."
+                f"Офлайн-довідник не підтверджує зв'язок цієї категорії з інтересом "
+                f"«{interest[:90]}»; локацію додано як окрему міську пам'ятку."
             )
-        return f"{explanation} «{interest}»."
+        return f"{description.capitalize()}; це відповідає інтересу «{interest[:90]}»."
+
+    @staticmethod
+    def _logistics(category: str) -> str:
+        if category in {"park", "district"}:
+            return (
+                "Перевірте маршрут на актуальній мапі, стан ділянки та години доступу; "
+                "можливі платні зони уточніть перед виходом."
+            )
+        return (
+            "Перевірте маршрут і доступність на мапі; години роботи та вартість "
+            "входу перевірте окремо — довідник їх не підтверджує."
+        )

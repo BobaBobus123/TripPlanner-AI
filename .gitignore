@@ -1,4 +1,4 @@
-.venv/
+.venv*/
 node_modules/
 venv/
 __pycache__/
@@ -13,6 +13,8 @@ __pycache__/
 *.py[cod]
 *.log
 logs/
+state/
+.history/
 
 .coverage
 coverage.xml
@@ -27,3 +29,6 @@ recordings/
 *.sqlite3-wal
 *.sqlite
 *.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db

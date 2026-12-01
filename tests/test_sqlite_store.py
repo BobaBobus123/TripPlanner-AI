@@ -416,3 +416,23 @@ def test_provider_mode_verification_tokens_and_login_throttling(tmp_path) -> Non
     assert reused is None
     assert attempts == [True, True, False]
     assert after_clear is True
+
+
+def test_account_provider_mode_is_persisted_and_removed_with_account(tmp_path) -> None:
+    async def run():
+        store = SQLiteTripPlannerStore(tmp_path / "account-mode.sqlite3")
+        await store.initialize()
+        user = await store.register_user("traveler@example.com", "hash")
+        initial = await store.get_account_provider_mode(user["id"])
+        await store.set_account_provider_mode(user["id"], "ollama")
+        selected = await store.get_account_provider_mode(user["id"])
+        deleted = await store.delete_user(user["id"])
+        after_delete = await store.get_account_provider_mode(user["id"])
+        await store.close()
+        return initial, selected, deleted, after_delete
+
+    initial, selected, deleted, after_delete = asyncio.run(run())
+    assert initial is None
+    assert selected == "ollama"
+    assert deleted is True
+    assert after_delete is None
