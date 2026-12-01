@@ -1,5 +1,6 @@
       const form = document.querySelector("#plan-form");
       const status = document.querySelector("#status");
+      const serviceBar = document.querySelector("#service-bar");
       const serviceState = document.querySelector("#service-state");
       const shell = document.querySelector("#site-shell");
       const themeToggle = document.querySelector("#theme-toggle");
@@ -16,6 +17,7 @@
         "reset-password": ["ОБЛІКОВИЙ ЗАПИС", "Новий пароль"],
         dashboard: ["Ваш простір", "Огляд подорожей"],
         trips: ["ВАША ІСТОРІЯ", "Мої подорожі"],
+        account: ["НАЛАШТУВАННЯ", "Акаунт і дані"],
         new: ["НОВА ПОДОРОЖ", "Створення плану"],
         detail: ["ПОДОРОЖ", "Деталі подорожі"]
       };
@@ -98,8 +100,6 @@
       let currentStep = 1;
       let pendingSubmission = null;
       let currentUser = null;
-      let currentProviderMode = "mock";
-      let currentGlobalProviderMode = "mock";
       let csrfToken = "";
       let verificationToken = "";
       let passwordResetToken = "";
@@ -107,20 +107,30 @@
       let activeJobId = null;
       let activeEventSource = null;
       let statusPollTimer = null;
+      let tripJobs = [];
+      let pendingDeleteJobId = null;
+      const activeJobStatuses = new Set([
+        "queued",
+        "preparing",
+        "generating",
+        "validating",
+        "cancel_requested"
+      ]);
       let googleMapsJobId = null;
       let googleMapsLoaded = false;
 
       function getIdempotencyKey(payload) {
-        const fingerprint = JSON.stringify({
-          payload,
-          provider_mode: currentProviderMode
-        });
-        if (pendingSubmission && pendingSubmission.fingerprint === fingerprint) {
+        const fingerprint = JSON.stringify(payload);
+        const isMatchingFingerprint = (candidate) =>
+          candidate === fingerprint || ["mock", "ollama", "openai_compat"].some((providerMode) =>
+            candidate === JSON.stringify({payload, provider_mode: providerMode})
+          );
+        if (pendingSubmission && isMatchingFingerprint(pendingSubmission.fingerprint)) {
           return pendingSubmission.key;
         }
         try {
           const saved = JSON.parse(sessionStorage.getItem("tripplanner:pendingSubmission") || "null");
-          if (saved && saved.fingerprint === fingerprint && saved.key) {
+          if (saved && isMatchingFingerprint(saved.fingerprint) && saved.key) {
             pendingSubmission = saved;
             return saved.key;
           }
@@ -367,6 +377,7 @@
         shell.classList.add("is-authenticated");
         document.querySelector("#account-actions").hidden = false;
         document.querySelector("#account-email").textContent = user.email;
+        document.querySelector("#account-page-email").textContent = user.email;
         document.querySelector("#avatar-initial").textContent = user.email.slice(0, 1).toUpperCase();
         document.querySelector("#login-password").value = "";
         document.querySelector("#register-password").value = "";
@@ -446,8 +457,6 @@
           showWorkspace(body.user);
           document.querySelector("#auth-status").hidden = true;
           await loadTrips();
-          await loadAccountProviderSettings();
-          await loadProviderSettings();
           await restoreLastJob();
         } catch {
           await checkService();
@@ -680,8 +689,6 @@
           csrfToken = body.csrf_token;
           showWorkspace(body.user);
           await loadTrips();
-          await loadAccountProviderSettings();
-          await loadProviderSettings();
           await restoreLastJob();
         } catch {
           showAuthMessage("Не вдалося перевірити обліковий запис. Оновіть сторінку.", true);
@@ -702,104 +709,6 @@
         })[status] || status;
       }
 
-      async function loadProviderSettings() {
-        const panel = document.querySelector("#provider-settings");
-        const controls = document.querySelector("#provider-controls");
-        const message = document.querySelector("#provider-settings-status");
-        try {
-          const response = await apiFetch("/api/v1/settings/provider");
-          if (response.status === 401) {
-            requireLogin("Сеанс завершився. Увійдіть знову.");
-            return null;
-          }
-          if (!response.ok) throw new Error("Не вдалося завантажити налаштування AI.");
-          const settings = await response.json();
-          currentGlobalProviderMode = settings.mode;
-          const modeSelect = document.querySelector("#provider-mode");
-          const saveButton = document.querySelector("#save-provider-mode");
-          const ollamaOption = modeSelect.querySelector('option[value="ollama"]');
-          const openAiOption = modeSelect.querySelector('option[value="openai_compat"]');
-          ollamaOption.disabled = !settings.available_modes.includes("ollama");
-          openAiOption.disabled = !settings.available_modes.includes("openai_compat");
-          modeSelect.value = settings.mode;
-          saveButton.disabled = modeSelect.value === settings.mode;
-          controls.hidden = !settings.is_admin;
-          panel.hidden = !settings.is_admin;
-
-          const modeNames = {
-            mock: "Демонстраційний mock",
-            ollama: "Локальна Ollama",
-            openai_compat: "OpenAI API"
-          };
-          const modeName = modeNames[settings.mode] || "AI-провайдер";
-          const modePill = document.querySelector("#provider-mode-pill");
-          modePill.textContent = modeName;
-          modePill.dataset.status = settings.mode === "mock" ? "queued" : "completed";
-
-          if (settings.is_admin && !settings.available_modes.includes("openai_compat")) {
-            message.textContent = settings.available_modes.includes("ollama")
-              ? "Ollama доступна локально без API-ключа. Для хмарного OpenAI API додайте його ключ і актуальні ціни токенів у .env."
-              : "OpenAI-сумісний API недоступний: додайте ключ і вкажіть ціни токенів або OPENAI_COMPAT_FREE_TIER=true для free-tier у .env. Не вставляйте ключ у браузер.";
-          } else if (settings.is_admin) {
-            const model = settings.model ? ` Модель: ${settings.model}.` : "";
-            message.textContent = `${modeName} діє для нових завдань у всьому застосунку.${model}`;
-          }
-          return settings;
-        } catch {
-          panel.hidden = false;
-          message.textContent = "Не вдалося завантажити режим AI. Перевірте з’єднання та повторіть спробу.";
-          return null;
-        }
-      }
-
-      async function loadAccountProviderSettings() {
-        const panel = document.querySelector("#account-provider-settings");
-        const select = document.querySelector("#account-provider-mode");
-        const saveButton = document.querySelector("#save-account-provider-mode");
-        const message = document.querySelector("#account-provider-settings-status");
-        try {
-          const response = await apiFetch("/api/v1/settings/account-provider");
-          if (response.status === 401) {
-            requireLogin("Сеанс завершився. Увійдіть знову.");
-            return null;
-          }
-          if (!response.ok) throw new Error("Не вдалося завантажити особистий режим AI.");
-          const settings = await response.json();
-          currentProviderMode = settings.mode;
-          select.querySelector('option[value="ollama"]').disabled =
-            !settings.available_modes.includes("ollama");
-          select.querySelector('option[value="openai_compat"]').disabled =
-            !settings.available_modes.includes("openai_compat");
-          select.value = settings.mode;
-          saveButton.disabled = true;
-          panel.hidden = false;
-
-          const modeNames = {
-            mock: "Mock · без ключа",
-            ollama: "Ollama · локально",
-            openai_compat: "Хмарний API"
-          };
-          const modeName = modeNames[settings.mode] || "AI-провайдер";
-          const pill = document.querySelector("#account-provider-mode-pill");
-          pill.textContent = modeName;
-          pill.dataset.status = settings.mode === "mock" ? "queued" : "completed";
-          if (settings.uses_global_default) {
-            message.textContent = `Поки використовується глобальний режим «${modeName}». Збережений вибір діятиме лише для цього акаунта й нових маршрутів.`;
-          } else {
-            const model = settings.model ? ` Модель: ${settings.model}.` : "";
-            message.textContent = `Для нових маршрутів цього акаунта вибрано «${modeName}».${model}`;
-          }
-          if (!settings.available_modes.includes("openai_compat")) {
-            message.textContent += " Хмарний режим з’явиться після налаштування серверного ключа та тарифу у .env.";
-          }
-          return settings;
-        } catch {
-          panel.hidden = false;
-          message.textContent = "Не вдалося завантажити режими акаунта. Перевірте з’єднання та повторіть спробу.";
-          return null;
-        }
-      }
-
       function routeForPath(pathname) {
         if (pathname === "/login") return {page: "login"};
         if (pathname === "/register") return {page: "register"};
@@ -818,6 +727,7 @@
         }
         if (pathname === "/" || pathname === "/dashboard") return {page: "dashboard"};
         if (pathname === "/trips") return {page: "trips"};
+        if (pathname === "/account") return {page: "account"};
         if (pathname === "/new") return {page: "new"};
         const detail = pathname.match(/^\/trips\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
         return detail ? {page: "detail", jobId: detail[1]} : null;
@@ -900,6 +810,7 @@
           await openJob(route.jobId);
         } else {
           stopJobUpdates();
+          if (route.page === "dashboard" || route.page === "trips") await loadTrips();
         }
       }
 
@@ -918,7 +829,10 @@
       window.addEventListener("popstate", async () => {
         const route = renderRoute();
         if (route.page === "detail") await openJob(route.jobId);
-        else stopJobUpdates();
+        else {
+          stopJobUpdates();
+          if (route.page === "dashboard" || route.page === "trips") await loadTrips();
+        }
       });
 
       function formattedTripDates(job) {
@@ -944,6 +858,23 @@
         badge.dataset.status = job.status;
         badge.textContent = statusLabel(job.status);
         top.append(icon, badge);
+        const sourceLabels = {
+          main: "AI",
+          mock: "Демо",
+          fallback: "Резерв",
+          cache: "Кеш",
+          ollama: "Ollama",
+          recorded: "Запис"
+        };
+        const source = job.plan?.source;
+        if (sourceLabels[source]) {
+          const sourceBadge = document.createElement("span");
+          sourceBadge.className = "status-pill trip-origin-pill";
+          sourceBadge.dataset.source = source;
+          sourceBadge.title = `Джерело плану: ${source}`;
+          sourceBadge.textContent = sourceLabels[source];
+          top.append(sourceBadge);
+        }
         const heading = document.createElement("h3");
         heading.textContent = job.destination || "Подорож";
         const dates = document.createElement("p");
@@ -976,8 +907,80 @@
         link.href = `/trips/${encodeURIComponent(job.id)}`;
         link.dataset.nav = "";
         link.textContent = "Відкрити";
-        row.append(info, badge, link);
+        const actions = document.createElement("div");
+        actions.className = "trip-row-actions";
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "button danger-button small";
+        deleteButton.dataset.deleteJob = job.id;
+        deleteButton.textContent = "Видалити";
+        deleteButton.disabled = activeJobStatuses.has(job.status);
+        deleteButton.title = deleteButton.disabled
+          ? "Дочекайтеся завершення створення маршруту"
+          : "Видалити маршрут і його версії";
+        deleteButton.setAttribute(
+          "aria-label",
+          `Видалити маршрут «${job.destination || "Подорож"}»`
+        );
+        actions.append(link, deleteButton);
+        row.append(info, badge, actions);
         return row;
+      }
+
+      function tripCountLabel(count) {
+        const remainder = count % 10;
+        const lastTwoDigits = count % 100;
+        const word = remainder === 1 && lastTwoDigits !== 11
+          ? "подорож"
+          : remainder >= 2 && remainder <= 4 && (lastTwoDigits < 12 || lastTwoDigits > 14)
+            ? "подорожі"
+            : "подорожей";
+        return `${count} ${word}`;
+      }
+
+      function renderTripsList() {
+        const list = document.querySelector("#history-list");
+        const empty = document.querySelector("#trip-list-empty");
+        const search = document.querySelector("#trip-search").value
+          .trim()
+          .toLocaleLowerCase("uk-UA");
+        const status = document.querySelector("#trip-status-filter").value;
+        const filtered = tripJobs.filter((job) => {
+          const searchable = [
+            job.destination,
+            job.id,
+            job.start_date,
+            job.end_date
+          ].filter(Boolean).join(" ").toLocaleLowerCase("uk-UA");
+          return (!search || searchable.includes(search))
+            && (!status || job.status === status);
+        });
+        const filtering = Boolean(search || status);
+        document.querySelector("#trips-summary").textContent = filtering
+          ? `${filtered.length} з ${tripJobs.length} подорожей`
+          : tripCountLabel(tripJobs.length);
+        list.replaceChildren();
+        empty.hidden = false;
+        if (filtered.length) {
+          empty.hidden = true;
+          filtered.forEach((job) => list.append(createTripRow(job)));
+          return;
+        }
+        empty.textContent = filtering
+          ? "За цим пошуком і фільтром подорожей не знайдено."
+          : "Поки що подорожей немає. Скористайтеся кнопкою «Нова подорож», щоб створити перший маршрут.";
+        if (filtering) {
+          const reset = document.createElement("button");
+          reset.type = "button";
+          reset.className = "button secondary small";
+          reset.textContent = "Скинути фільтри";
+          reset.addEventListener("click", () => {
+            document.querySelector("#trip-search").value = "";
+            document.querySelector("#trip-status-filter").value = "";
+            renderTripsList();
+          });
+          empty.append(" ", reset);
+        }
       }
 
       async function loadTrips() {
@@ -992,39 +995,40 @@
           }
           if (!response.ok) throw new Error("Не вдалося завантажити подорожі.");
           const body = await response.json();
-          list.replaceChildren();
           dashboardList.replaceChildren();
           const jobs = body.jobs;
+          tripJobs = jobs;
           document.querySelector("#trip-count").textContent = String(jobs.length);
-          document.querySelector("#active-count").textContent = String(jobs.filter((job) =>
-            ["queued", "preparing", "generating", "validating", "cancel_requested"].includes(job.status)
-          ).length);
-          document.querySelector("#last-trip-destination").textContent =
-            jobs.length ? jobs[0].destination || "Подорож" : "Ще не обрано";
-          const remainder = jobs.length % 10;
-          const lastTwoDigits = jobs.length % 100;
-          const tripWord = remainder === 1 && lastTwoDigits !== 11
-            ? "подорож"
-            : remainder >= 2 && remainder <= 4 && (lastTwoDigits < 12 || lastTwoDigits > 14)
-              ? "подорожі"
-              : "подорожей";
-          document.querySelector("#trips-summary").textContent = `${jobs.length} ${tripWord}`;
+          const activeCount = jobs.filter((job) =>
+            activeJobStatuses.has(job.status)
+          ).length;
+          document.querySelector("#active-count").textContent = String(activeCount);
+          document.querySelector("#active-count-card").hidden = activeCount === 0;
+          const lastTripCard = document.querySelector("#last-trip-card");
+          const lastTripDestination = document.querySelector("#last-trip-destination");
+          lastTripDestination.textContent = jobs.length
+            ? jobs[0].destination || "Подорож"
+            : "Ще не обрано";
+          lastTripCard.href = jobs.length
+            ? `/trips/${encodeURIComponent(jobs[0].id)}`
+            : "/trips";
+          lastTripCard.setAttribute(
+            "aria-label",
+            jobs.length
+              ? `Відкрити останню подорож: ${jobs[0].destination || "Подорож"}`
+              : "Переглянути подорожі"
+          );
+          renderTripsList();
           dashboardEmpty.hidden = jobs.length !== 0;
-          if (!body.jobs.length) {
-            const empty = document.createElement("p");
-            empty.className = "hint";
-            empty.textContent = "Поки що збережених подорожей немає.";
-            list.append(empty);
-            return;
-          }
-          jobs.forEach((job) => list.append(createTripRow(job)));
           jobs.slice(0, 3).forEach((job) => dashboardList.append(createTripCard(job)));
         } catch {
           const message = document.createElement("p");
           message.className = "notice error";
           message.textContent = "Не вдалося завантажити подорожі. Перевірте з’єднання та спробуйте оновити сторінку.";
+          tripJobs = [];
           list.replaceChildren(message.cloneNode(true));
           dashboardList.replaceChildren(message);
+          document.querySelector("#trip-list-empty").hidden = true;
           dashboardEmpty.hidden = true;
           document.querySelector("#trips-summary").textContent = "Не вдалося завантажити список.";
         }
@@ -1046,15 +1050,6 @@
         document.querySelector("#detail-dates").textContent = formattedTripDates(job);
         document.querySelector("#progress-title").textContent =
           job.status === "completed" ? "Ваш план" : "Створюємо маршрут";
-        const providerMode = job.provider_mode || "mock";
-        const providerPill = document.querySelector("#detail-provider-mode");
-        const providerNames = {
-          mock: "Шаблон",
-          ollama: "Ollama",
-          openai_compat: "Хмарна модель"
-        };
-        providerPill.textContent = providerNames[providerMode] || "Генератор: невідомий режим";
-        providerPill.dataset.status = providerMode === "mock" ? "queued" : "completed";
         const statusPill = document.querySelector("#detail-status");
         statusPill.dataset.status = job.status;
         statusPill.textContent = statusLabel(job.status);
@@ -1200,7 +1195,7 @@
             if (!response.ok) return;
             const body = await response.json();
             const active = body.jobs.find((job) =>
-              ["queued", "preparing", "generating", "validating", "cancel_requested"].includes(job.status)
+              activeJobStatuses.has(job.status)
             );
             jobId = active?.id || null;
           } catch {
@@ -1597,8 +1592,58 @@
         editButton.type = "button";
         editButton.className = "button small";
         editButton.textContent = "Редагувати маршрут";
+        const variantButton = document.createElement("button");
+        variantButton.type = "button";
+        variantButton.className = "button secondary small";
+        variantButton.textContent = "Створити новий варіант";
+        const variantStatus = document.createElement("p");
+        variantStatus.className = "notice";
+        variantStatus.hidden = true;
+        variantStatus.setAttribute("role", "status");
+        variantStatus.setAttribute("aria-live", "polite");
         editButton.addEventListener("click", () => {
           renderPlanEditor(plan, jobId, actions);
+        });
+        let variantIdempotencyKey = null;
+        variantButton.addEventListener("click", async () => {
+          if (!variantIdempotencyKey) variantIdempotencyKey = crypto.randomUUID();
+          variantButton.disabled = true;
+          variantStatus.hidden = false;
+          variantStatus.classList.remove("error");
+          variantStatus.textContent = "Створюємо окремий варіант маршруту…";
+          try {
+            const response = await apiFetch(
+              `/api/v1/jobs/${encodeURIComponent(jobId)}/variants`,
+              {
+                method: "POST",
+                headers: {"Idempotency-Key": variantIdempotencyKey}
+              }
+            );
+            if (response.status === 401) {
+              requireLogin("Сеанс завершився. Увійдіть знову.");
+              return;
+            }
+            const body = await response.json();
+            if (!response.ok) {
+              if (response.status < 500) variantIdempotencyKey = null;
+              variantStatus.classList.add("error");
+              variantStatus.textContent = {
+                job_not_ready: "Дочекайтеся завершення створення маршруту.",
+                rate_limited: "Денний ліміт створення маршрутів вичерпано.",
+                daily_budget_exceeded: "Денний бюджет на AI вичерпано.",
+                provider_unavailable: "Створення маршруту тимчасово недоступне."
+              }[body.error?.code] || body.error?.message || "Не вдалося створити варіант.";
+              return;
+            }
+            variantIdempotencyKey = null;
+            await navigateTo(`/trips/${encodeURIComponent(body.job.id)}`);
+          } catch {
+            variantStatus.classList.add("error");
+            variantStatus.textContent =
+              "Не вдалося отримати відповідь. Повторіть спробу — дублікат не створиться.";
+          } finally {
+            variantButton.disabled = false;
+          }
         });
         const historyButton = document.createElement("button");
         historyButton.type = "button";
@@ -1662,8 +1707,12 @@
         printButton.className = "button secondary small";
         printButton.textContent = "Друкувати";
         printButton.addEventListener("click", () => window.print());
-        actions.append(editButton, historyButton, copyButton, markdownLink, jsonLink, printButton);
-        target.append(actions);
+        actions.append(editButton, variantButton, historyButton, copyButton, markdownLink, jsonLink, printButton);
+        const variantNote = document.createElement("p");
+        variantNote.className = "hint variant-note";
+        variantNote.textContent =
+          "Новий варіант створиться окремо; збережені правки цього маршруту залишаться без змін.";
+        target.append(actions, variantNote, variantStatus);
 
         const weatherByDate = new Map(
           (plan.live_info?.weather || []).map((day) => [day.date, day])
@@ -1887,6 +1936,7 @@
         const existing = actions.nextElementSibling;
         if (existing?.classList.contains("plan-editor")) {
           existing.remove();
+          actions.hidden = false;
           return;
         }
         document.querySelectorAll(".plan-editor, .plan-history").forEach((item) => item.remove());
@@ -1924,12 +1974,16 @@
         cancelButton.type = "button";
         cancelButton.className = "button secondary";
         cancelButton.textContent = "Скасувати";
-        cancelButton.addEventListener("click", () => form.remove());
+        cancelButton.addEventListener("click", () => {
+          form.remove();
+          actions.hidden = false;
+        });
         const status = document.createElement("p");
         status.className = "notice";
         status.hidden = true;
         status.setAttribute("aria-live", "polite");
         form.append(saveButton, cancelButton, status);
+        actions.hidden = true;
         actions.after(form);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
@@ -2232,11 +2286,6 @@
         const payload = requestPayload();
         setStatus("Надсилаємо запит до черги…");
         try {
-          const providerSettings = await loadAccountProviderSettings();
-          if (!providerSettings) {
-            setStatus("Не вдалося перевірити глобальний режим AI. Перевірте з’єднання та спробуйте ще раз.", true);
-            return;
-          }
           const response = await apiFetch("/api/v1/jobs", {
             method: "POST",
             headers: {
@@ -2316,73 +2365,8 @@
       document.querySelector("#resend-form").addEventListener("submit", resendVerification);
       document.querySelector("#password-reset-request-form").addEventListener("submit", requestPasswordReset);
       document.querySelector("#password-reset-confirm-form").addEventListener("submit", confirmPasswordReset);
-      document.querySelector("#provider-mode").addEventListener("change", (event) => {
-        document.querySelector("#save-provider-mode").disabled =
-          event.target.value === currentGlobalProviderMode;
-      });
-      document.querySelector("#account-provider-mode").addEventListener("change", (event) => {
-        document.querySelector("#save-account-provider-mode").disabled =
-          event.target.value === currentProviderMode;
-      });
-      document.querySelector("#save-account-provider-mode").addEventListener("click", async () => {
-        const button = document.querySelector("#save-account-provider-mode");
-        const select = document.querySelector("#account-provider-mode");
-        const message = document.querySelector("#account-provider-settings-status");
-        button.disabled = true;
-        message.textContent = "Зберігаємо режим для акаунта…";
-        try {
-          const response = await apiFetch("/api/v1/settings/account-provider", {
-            method: "PUT",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({mode: select.value})
-          });
-          const body = await response.json();
-          if (!response.ok) {
-            const messageByCode = {
-              provider_unavailable: select.value === "ollama"
-                ? "Ollama не налаштована або недоступна на сервері."
-                : "Хмарний API не налаштований. Додайте ключ і тариф у серверний .env."
-            };
-            throw new Error(messageByCode[body.error?.code] || body.error?.message || "Не вдалося зберегти режим.");
-          }
-          await loadAccountProviderSettings();
-        } catch (error) {
-          message.textContent = error instanceof Error
-            ? error.message
-            : "Не вдалося зберегти режим акаунта.";
-          button.disabled = false;
-        }
-      });
-      document.querySelector("#save-provider-mode").addEventListener("click", async () => {
-        const button = document.querySelector("#save-provider-mode");
-        const message = document.querySelector("#provider-settings-status");
-        button.disabled = true;
-        message.textContent = "Зберігаємо глобальний режим…";
-        try {
-          const response = await apiFetch("/api/v1/settings/provider", {
-            method: "PUT",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({mode: document.querySelector("#provider-mode").value})
-          });
-          const body = await response.json();
-          if (!response.ok) {
-            const errors = {
-              provider_unavailable: "OpenAI API ще не налаштований. Додайте серверний ключ і ціни токенів у .env.",
-              not_found: "Змінювати глобальний режим може лише адміністратор."
-            };
-            throw new Error(errors[body.error?.code] || body.error?.message || "Не вдалося зберегти режим.");
-          }
-          await loadProviderSettings();
-          await loadAccountProviderSettings();
-          await checkService();
-          message.textContent = "Глобальний режим збережено. Нові завдання використовуватимуть його; уже створені не змінюються.";
-        } catch (error) {
-          message.textContent = error instanceof Error
-            ? error.message
-            : "Не вдалося зберегти режим AI.";
-          button.disabled = false;
-        }
-      });
+      document.querySelector("#trip-search").addEventListener("input", renderTripsList);
+      document.querySelector("#trip-status-filter").addEventListener("change", renderTripsList);
       document.querySelector("#logout-button").addEventListener("click", async () => {
         try {
           const response = await apiFetch("/api/v1/auth/logout", {method: "POST"});
@@ -2440,6 +2424,64 @@
           submitButton.disabled = false;
         }
       });
+      const deleteTripDialog = document.querySelector("#delete-trip-dialog");
+      const deleteTripForm = document.querySelector("#delete-trip-form");
+      const deleteTripStatus = document.querySelector("#delete-trip-status");
+      document.querySelector("#history-list").addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-delete-job]");
+        if (!button || button.disabled) return;
+        const job = tripJobs.find((item) => item.id === button.dataset.deleteJob);
+        if (!job) return;
+        pendingDeleteJobId = job.id;
+        deleteTripForm.reset();
+        deleteTripStatus.textContent = "";
+        deleteTripStatus.classList.remove("error");
+        document.querySelector("#delete-trip-title").textContent =
+          `Видалити маршрут «${job.destination || "Подорож"}»?`;
+        deleteTripDialog.showModal();
+      });
+      document.querySelector("#delete-trip-cancel").addEventListener("click", () => {
+        pendingDeleteJobId = null;
+        deleteTripDialog.close();
+      });
+      deleteTripForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!pendingDeleteJobId) return;
+        const submitButton = document.querySelector("#delete-trip-submit");
+        submitButton.disabled = true;
+        deleteTripStatus.textContent = "Видаляємо маршрут і його версії…";
+        deleteTripStatus.classList.remove("error");
+        try {
+          const response = await apiFetch(
+            `/api/v1/jobs/${encodeURIComponent(pendingDeleteJobId)}`,
+            {method: "DELETE"}
+          );
+          if (response.status === 401) {
+            requireLogin("Сеанс завершився. Увійдіть знову.");
+            return;
+          }
+          if (response.status === 404) {
+            pendingDeleteJobId = null;
+            deleteTripDialog.close();
+            await loadTrips();
+            return;
+          }
+          if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            throw new Error(body.error?.message || "Не вдалося видалити маршрут.");
+          }
+          pendingDeleteJobId = null;
+          deleteTripDialog.close();
+          await loadTrips();
+        } catch (error) {
+          deleteTripStatus.textContent = error instanceof Error
+            ? error.message
+            : "Не вдалося видалити маршрут. Перевірте з’єднання й повторіть спробу.";
+          deleteTripStatus.classList.add("error");
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
       document.querySelector("#cancel-job").addEventListener("click", async () => {
         if (!activeJobId) return;
         const button = document.querySelector("#cancel-job");
@@ -2459,52 +2501,32 @@
       });
 
       async function checkService() {
-        const checkButton = document.querySelector("#check-service");
-        const aiModeNote = document.querySelector("#ai-mode-note");
         const controller = new AbortController();
         const timeout = window.setTimeout(() => controller.abort(), 3000);
-        checkButton.disabled = true;
+        serviceBar.hidden = true;
+        serviceState.textContent = "";
+        delete serviceState.dataset.state;
         try {
           const response = await fetch("/health", {cache: "no-store", signal: controller.signal});
           if (!response.ok) throw new Error("Не вдалося перевірити доступність сервісу.");
           const health = await response.json();
-          serviceState.dataset.state = health.checks.ai_enabled ? "ok" : "disabled";
-          const providerNames = {
-            mock: "шаблонний план",
-            ollama: "Ollama",
-            openai_compat: "хмарна AI-модель"
-          };
+          if (!health.checks?.ready) throw new Error("Сервіс ще не готовий.");
           if (!health.checks.ai_enabled) {
-            serviceState.textContent = "Сервер онлайн";
-            aiModeNote.textContent = "Створення планів тимчасово вимкнено.";
-          } else if (health.checks.ai_mode === "demo") {
-            serviceState.textContent = "Сервер онлайн";
-            aiModeNote.textContent = "Режим: шаблонний план · без зовнішнього AI.";
-          } else if (health.checks.ai_mode === "local") {
-            const model = health.checks.model ? ` (${health.checks.model})` : "";
-            serviceState.textContent = "Сервер онлайн";
-            aiModeNote.textContent = `Режим: Ollama · локальна модель${model}.`;
-          } else {
-            const model = health.checks.model ? ` (${health.checks.model})` : "";
-            serviceState.textContent = "Сервер онлайн";
-            aiModeNote.textContent =
-              `Режим: ${providerNames[health.checks.provider] || "AI-провайдер"}${model}.`;
-          }
-          if (health.checks.storage === "memory") {
-            aiModeNote.textContent += " Історія очиститься після перезапуску.";
+            serviceBar.hidden = false;
+            serviceState.dataset.state = "error";
+            serviceState.textContent = "Створення планів тимчасово вимкнено.";
+            return false;
           }
           return true;
         } catch {
+          serviceBar.hidden = false;
           serviceState.dataset.state = "error";
-          serviceState.textContent = "Сервер недоступний";
-          aiModeNote.textContent = "Перевірте з’єднання та спробуйте ще раз.";
+          serviceState.textContent = "Сервіс тимчасово недоступний. Спробуйте пізніше.";
           return false;
         } finally {
           window.clearTimeout(timeout);
-          checkButton.disabled = false;
         }
       }
 
-      document.querySelector("#check-service").addEventListener("click", checkService);
       checkService();
       restoreSession();

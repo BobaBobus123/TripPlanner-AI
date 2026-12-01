@@ -30,7 +30,6 @@
           <a class="nav-link" href="/trips" data-nav data-page-link="trips"><span class="nav-icon" aria-hidden="true">▤</span>Мої подорожі</a>
           <a class="nav-link" href="/new" data-nav data-page-link="new"><span class="nav-icon" aria-hidden="true">＋</span>Створити план</a>
         </nav>
-        <a class="button sidebar-create" href="/new" data-nav>＋ Нова подорож</a>
         <div class="sidebar-note">
           <strong>Сплануйте у своєму темпі</strong>
           <p>Ваші маршрути зберігаються в обліковому записі, щоб ви могли повернутися до них пізніше.</p>
@@ -52,16 +51,15 @@
             <div class="account-actions" id="account-actions" hidden>
               <span class="avatar" id="avatar-initial" aria-hidden="true"></span>
               <span class="account-email" id="account-email"></span>
+              <a class="button secondary small" href="/account" data-nav data-page-link="account">Акаунт</a>
               <button type="button" class="button secondary small" id="logout-button">Вийти</button>
             </div>
           </div>
         </header>
 
         <main class="content">
-          <div class="service-bar">
-            <p class="service-state" id="service-state" role="status" aria-live="polite">Перевіряємо доступність сервісу…</p>
-            <button type="button" class="button secondary service-check" id="check-service">Перевірити з’єднання</button>
-            <p class="ai-mode-note" id="ai-mode-note"></p>
+          <div class="service-bar" id="service-bar" hidden>
+            <p class="service-state" id="service-state" role="alert" aria-live="assertive"></p>
           </div>
 
           <div id="auth-fragment-slot"></div>
@@ -82,6 +80,7 @@
         ["reset-password.html", "#auth-pages", "append"],
         ["dashboard.html", "#workspace-pages", "append"],
         ["trips.html", "#workspace-pages", "append"],
+        ["account.html", "#workspace-pages", "append"],
         ["new-trip.html", "#workspace-pages", "append"],
         ["trip-detail.html", "#workspace-pages", "append"],
         ["dialogs.html", "#shared-dialog-slot", "replace"]

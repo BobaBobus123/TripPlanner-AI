@@ -114,6 +114,16 @@ def run(base_url: str, demo_token: str, timeout: float) -> None:
             fail("Invalid request did not return the controlled 422 invalid_request error")
         print("controlled validation error: HTTP 422 invalid_request")
 
+        cleanup = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": password},
+            headers={"X-CSRF-Token": csrf_token},
+        )
+        if cleanup.status_code != 204:
+            fail(f"Could not remove the temporary smoke account: HTTP {cleanup.status_code}")
+        print("temporary smoke account and trip: removed")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(

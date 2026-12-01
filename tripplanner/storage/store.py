@@ -115,6 +115,8 @@ class TripPlannerStore(Protocol):
 
     async def list_jobs(self, user_id: str) -> list[dict[str, Any]]: ...
 
+    async def delete_job(self, job_id: str, user_id: str) -> str | None: ...
+
     async def get_job_events(self, job_id: str, after_id: int) -> list[dict[str, Any]]: ...
 
     async def claim_job(self, worker_id: str, lease_seconds: int) -> dict[str, Any] | None: ...
@@ -555,6 +557,19 @@ class MemoryTripPlannerStore:
                 if job["user_id"] == user_id
             ]
             return sorted(jobs, key=lambda job: job["created_at"], reverse=True)
+
+    async def delete_job(self, job_id: str, user_id: str) -> str | None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job["user_id"] != user_id:
+                return None
+            if job["status"] not in TERMINAL_JOB_STATUSES:
+                return job["status"]
+            del self._jobs[job_id]
+            self._events.pop(job_id, None)
+            self._plans.pop(job_id, None)
+            self._idempotency.pop((user_id, job["idempotency_key"]), None)
+            return "deleted"
 
     async def get_job_events(self, job_id: str, after_id: int) -> list[dict[str, Any]]:
         with self._lock:
@@ -1377,6 +1392,29 @@ class PostgresTripPlannerStore:
                 )
             ).fetchall()
         return [dict(row) for row in rows]
+
+    async def delete_job(self, job_id: str, user_id: str) -> str | None:
+        async with self._database.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (
+                    await connection.execute(
+                        """
+                        SELECT status FROM jobs
+                        WHERE id = %s::uuid AND user_id = %s::uuid
+                        FOR UPDATE
+                        """,
+                        (job_id, user_id),
+                    )
+                ).fetchone()
+                if row is None:
+                    return None
+                if row["status"] not in TERMINAL_JOB_STATUSES:
+                    return row["status"]
+                await connection.execute(
+                    "DELETE FROM jobs WHERE id = %s::uuid AND user_id = %s::uuid",
+                    (job_id, user_id),
+                )
+        return "deleted"
 
     async def get_job_events(self, job_id: str, after_id: int) -> list[dict[str, Any]]:
         async with self._database.pool.connection() as connection:

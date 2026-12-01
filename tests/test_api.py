@@ -121,7 +121,7 @@ def test_cors_configuration_rejects_wildcard_origins() -> None:
     assert settings.cors_origins == ["https://demo.example"]
 
 
-def test_page_serves_per_day_weather_and_keeps_provider_mode_control() -> None:
+def test_page_serves_dashboard_without_provider_controls() -> None:
     with TestClient(create_app(Settings(storage_backend="memory"))) as client:
         page = client.get("/")
         auth_page = client.get("/assets/pages/login.html")
@@ -140,9 +140,10 @@ def test_page_serves_per_day_weather_and_keeps_provider_mode_control() -> None:
     assert auth_page.status_code == 200
     assert 'id="login-form"' in auth_page.text
     assert dashboard_page.status_code == 200
-    assert 'id="provider-settings"' in dashboard_page.text
-    assert 'id="account-provider-mode"' in dashboard_page.text
-    assert 'option value="openai_compat"' in dashboard_page.text
+    assert 'id="provider-settings"' not in dashboard_page.text
+    assert 'id="account-provider-mode"' not in dashboard_page.text
+    assert 'id="active-count-card"' in dashboard_page.text
+    assert 'id="last-trip-card"' in dashboard_page.text
     assert trips_page.status_code == 200
     assert 'id="history-list"' in trips_page.text
     assert new_trip_page.status_code == 200
@@ -704,6 +705,15 @@ def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypa
         revisions = client.get(f"/api/v1/jobs/{job_id}/revisions")
         markdown = client.get(f"/api/v1/jobs/{job_id}/export?format=markdown")
         json_export = client.get(f"/api/v1/jobs/{job_id}/export?format=json")
+        variant = client.post(
+            f"/api/v1/jobs/{job_id}/variants",
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "variant-1"},
+        )
+        variant_retry = client.post(
+            f"/api/v1/jobs/{job_id}/variants",
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "variant-1"},
+        )
+        original_after_variant = client.get(f"/api/v1/jobs/{job_id}").json()["job"]
 
         assert updated.status_code == 200
         assert updated.json()["plan"]["version"] == 2
@@ -713,6 +723,15 @@ def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypa
         assert "Збережена користувачем примітка" in markdown.text
         assert json.loads(json_export.text)["version"] == 2
         assert "attachment;" in markdown.headers["content-disposition"]
+        assert variant.status_code == 202
+        assert variant.json()["job"]["id"] != job_id
+        assert variant_retry.status_code == 202
+        assert variant_retry.json()["created"] is False
+        assert variant_retry.json()["job"]["id"] == variant.json()["job"]["id"]
+        assert original_after_variant["plan"]["version"] == 2
+        assert "Збережена користувачем примітка" in (
+            original_after_variant["plan"]["days"][0]["activities"][0]["action"]
+        )
 
         client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
         csrf_other = register(client, "other@example.com")
@@ -726,6 +745,61 @@ def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypa
 
     assert hidden_edit.status_code == hidden_export.status_code == 404
     assert hidden_revisions.status_code == 404
+
+
+def test_jobs_can_be_deleted_after_completion_only_by_the_owner(monkeypatch) -> None:
+    async def no_live_data(
+        service: LiveTravelService, request: PlanRequest
+    ) -> LiveTravelInfo:
+        return LiveTravelInfo()
+
+    monkeypatch.setattr(LiveTravelService, "collect", no_live_data)
+    with TestClient(create_app(Settings(mock_delay_seconds=1))) as client:
+        csrf = register(client, "delete-owner@example.com")
+        created = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": "delete-job"},
+        )
+        job_id = created.json()["job"]["id"]
+        active_delete = client.delete(
+            f"/api/v1/jobs/{job_id}", headers={"X-CSRF-Token": csrf}
+        )
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            job = client.get(f"/api/v1/jobs/{job_id}").json()["job"]
+            if job["status"] in {"completed", "failed", "cancelled", "interrupted"}:
+                break
+            time.sleep(0.02)
+        assert job["status"] == "completed"
+
+        client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+        csrf_other = register(client, "delete-other@example.com")
+        hidden_delete = client.delete(
+            f"/api/v1/jobs/{job_id}", headers={"X-CSRF-Token": csrf_other}
+        )
+        client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_other})
+        owner_login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "delete-owner@example.com",
+                "password": "correct horse battery staple",
+            },
+        )
+        assert owner_login.status_code == 200
+        csrf = owner_login.json()["csrf_token"]
+        deleted = client.delete(
+            f"/api/v1/jobs/{job_id}", headers={"X-CSRF-Token": csrf}
+        )
+        hidden_after_delete = client.get(f"/api/v1/jobs/{job_id}")
+        remaining_jobs = client.get("/api/v1/jobs").json()["jobs"]
+
+    assert active_delete.status_code == 409
+    assert active_delete.json()["error"]["code"] == "job_not_ready"
+    assert hidden_delete.status_code == 404
+    assert deleted.status_code == 204
+    assert hidden_after_delete.status_code == 404
+    assert all(job["id"] != job_id for job in remaining_jobs)
 
 
 def test_cancellation_during_generation_does_not_save_a_plan() -> None:
@@ -812,6 +886,7 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     reset_password_page = client.get("/reset-password")
     dashboard = client.get("/dashboard")
     trips = client.get("/trips")
+    account = client.get("/account")
     new_trip = client.get("/new")
     detail = client.get("/trips/00000000-0000-4000-8000-000000000001")
     login_markup = client.get("/assets/pages/login.html").text
@@ -821,6 +896,7 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     reset_password_markup = client.get("/assets/pages/reset-password.html").text
     dashboard_markup = client.get("/assets/pages/dashboard.html").text
     trips_markup = client.get("/assets/pages/trips.html").text
+    account_markup = client.get("/assets/pages/account.html").text
     new_trip_markup = client.get("/assets/pages/new-trip.html").text
     detail_markup = client.get("/assets/pages/trip-detail.html").text
     app_script = client.get("/assets/js/app.js").text
@@ -832,7 +908,7 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert forgot_password_page.status_code == reset_password_page.status_code == 200
     assert 'id="password-reset-request-form"' in forgot_password_markup
     assert 'id="password-reset-confirm-form"' in reset_password_markup
-    assert dashboard.status_code == trips.status_code == new_trip.status_code == detail.status_code == 200
+    assert dashboard.status_code == trips.status_code == account.status_code == new_trip.status_code == detail.status_code == 200
     assert unknown_ui_page.status_code == 404
     assert 'lang="uk"' in page.text
     assert 'id="register-password-confirm"' in register_markup
@@ -848,14 +924,28 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "Мої подорожі" in page.text
     assert 'data-view="dashboard"' in dashboard_markup
     assert 'data-view="trips"' in trips_markup
+    assert 'data-view="account"' in account_markup
     assert 'data-view="new"' in new_trip_markup
     assert 'data-view="detail"' in detail_markup
     assert "EventSource" in app_script
-    assert "providerNames" in app_script
+    assert "sourceLabels" in app_script
+    assert "trip-origin-pill" in app_script
     assert "innerHTML" not in page.text
     assert "Маршрут — це рекомендації." in new_trip_markup
     assert "планувальник пропонує маршрут" not in new_trip_markup
-    assert 'id="provider-mode"' in dashboard_markup
+    assert 'id="provider-mode"' not in dashboard_markup
+    assert 'id="account-provider-settings"' not in dashboard_markup
+    assert 'id="check-service"' not in page.text
+    assert 'id="ai-mode-note"' not in page.text
+    assert "sidebar-create" not in page.text
+    assert 'id="delete-account-open"' not in dashboard_markup
+    assert 'id="delete-account-open"' in account_markup
+    assert 'href="/account"' in page.text
+    assert 'id="trip-search"' in trips_markup
+    assert 'id="trip-status-filter"' in trips_markup
+    assert 'id="delete-trip-dialog"' in client.get("/assets/pages/dialogs.html").text
+    assert "Створити новий варіант" in app_script
+    assert "/variants" in app_script
     assert "планувальник пропонує маршрут" not in dashboard_markup
     assert 'list="destination-options"' in new_trip_markup
     assert 'id="budget-summary"' in new_trip_markup
@@ -864,10 +954,11 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert 'id="accommodation-type" name="accommodation_type"' in new_trip_markup
     assert 'data-preference-field="interests"' in new_trip_markup
     assert 'id="google-maps-info"' in detail_markup
-    assert 'id="check-service"' in page.text
     assert "X-Owner-ID" not in page.text
     assert specification["info"]["title"] == "TripPlanner AI — планування подорожей"
     assert specification["paths"]["/api/v1/jobs"]["post"]["summary"] == "Поставити створення плану в чергу"
+    assert specification["paths"]["/api/v1/jobs/{job_id}/variants"]["post"]["summary"] == "Створити новий варіант маршруту"
+    assert specification["paths"]["/api/v1/jobs/{job_id}"]["delete"]["summary"] == "Видалити завершений маршрут і його версії"
     assert specification["paths"]["/api/v1/destinations/search"]["get"]["summary"] == "Знайти міста й регіони"
     assert specification["paths"]["/api/v1/jobs/{job_id}/google-maps"]["get"]["summary"] == "Знайти місця й піший маршрут"
 

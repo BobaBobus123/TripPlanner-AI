@@ -152,6 +152,8 @@ Worker поновлює lease під час генерації. Якщо про�
 
 - `PUT /api/v1/jobs/{job_id}/plan` приймає `expected_version` і список днів з активностями. Сервер зберігає тільки нову ревізію після повторної перевірки дат, кількості/повторів активностей, бюджету й обов’язкових позначок даних. Нові структуровані активності мають вказувати підтверджені місця; параметри поїздки та службові поля клієнт змінити не може.
 - `GET /api/v1/jobs/{job_id}/revisions` повертає ревізії лише власнику. Попередню версію можна відновити, надіславши її дні через `PUT` з актуальним `expected_version`; це створить наступну ревізію, а не зітре історію.
+- `POST /api/v1/jobs/{job_id}/variants` створює окрему задачу за початковими параметрами завершеного маршруту. Поточний план і його правки не змінюються; повтор з тим самим `Idempotency-Key` повертає вже створений варіант.
+- `DELETE /api/v1/jobs/{job_id}` видаляє завершений маршрут і пов’язані події/версії лише для власника. Активна задача повертає `409 job_not_ready`; неіснуючий або чужий ID — `404 not_found`.
 - Застарілий `expected_version` повертає `409 plan_version_conflict`; клієнт має завантажити актуальний план і повторити редагування.
 - `GET /api/v1/jobs/{job_id}/export?format=markdown|json` завантажує перевірений поточний план. Endpoint не виконує HTML і віддає `Cache-Control: no-store`.
 
@@ -194,7 +196,7 @@ Worker поновлює lease під час генерації. Якщо про�
 }
 ```
 
-Коди: `invalid_request` (422), `unauthorized` (401), `email_not_verified` (403), `invalid_verification_token` (400), `invalid_password_reset_token` (400), `email_delivery_failed` (503), `location_search_unavailable` (503), `maps_not_configured` (503), `maps_provider_unavailable` (503), `not_found` (404), `rate_limited` (429), `account_exists` (409), `idempotency_conflict` (409), `provider_unavailable` (503), `provider_timeout` (504), `invalid_output` (502), `daily_budget_exceeded` (429), `internal` (500). Для обмеження спроби відповідь може містити `Retry-After`. Помилки не повертають traceback, пароль, prompt або необроблений текст моделі.
+Коди: `invalid_request` (422), `unauthorized` (401), `email_not_verified` (403), `invalid_verification_token` (400), `invalid_password_reset_token` (400), `email_delivery_failed` (503), `location_search_unavailable` (503), `maps_not_configured` (503), `maps_provider_unavailable` (503), `not_found` (404), `rate_limited` (429), `account_exists` (409), `idempotency_conflict` (409), `job_not_ready` (409), `provider_unavailable` (503), `provider_timeout` (504), `invalid_output` (502), `daily_budget_exceeded` (429), `internal` (500). Для обмеження спроби відповідь може містити `Retry-After`. Помилки не повертають traceback, пароль, prompt або необроблений текст моделі.
 
 Відповідь моделі проходить перевірку Pydantic і доменних правил; для виправлення некоректного результату дозволена щонайбільше одна повторна спроба. Версія промпту `plan-v7` вимагає три різні активності на день для поїздок до семи днів і дві — для довших поїздок, а також конкретний блок часу для кожної зупинки. Дубльовані або невідомі позначки `missing_data`, а також суперечливі оцінки бюджету відхиляються. Названі місця дозволені лише тоді, коли вони є у перевіреній довідковій інформації; невідомі ціни й години роботи не вигадуються.
 
