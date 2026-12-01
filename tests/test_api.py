@@ -56,7 +56,7 @@ def test_health_does_not_call_provider() -> None:
     assert not live_head.content
 
 
-def test_compiled_stylesheet_is_served() -> None:
+def test_page_serves_per_day_weather_and_keeps_provider_mode_control() -> None:
     with TestClient(create_app(Settings(storage_backend="memory"))) as client:
         page = client.get("/")
         response = client.get("/assets/app.css")
@@ -68,6 +68,14 @@ def test_compiled_stylesheet_is_served() -> None:
     assert 'id="fill-example"' in page.text
     assert 'data-trip-length-days="7"' in page.text
     assert 'id="remember-settings"' in page.text
+    assert 'id="provider-settings"' in page.text
+    assert 'option value="openai_compat"' in page.text
+    assert "Прогноз на цей день поки недоступний" in page.text
+    assert "Побудувати піший маршрут" in page.text
+    assert "google.com/maps/dir/" in page.text
+    assert "Деталі, джерела та перевірки" in page.text
+    assert "Житло поблизу" not in page.text
+    assert "Джерела:" not in page.text
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/css")
     assert ".tw-antialiased" in response.text

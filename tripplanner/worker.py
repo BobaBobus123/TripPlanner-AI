@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import sys
 from typing import Any
 from uuid import uuid4
 
@@ -12,6 +13,11 @@ from tripplanner.providers.factory import create_provider, provider_fingerprint
 from tripplanner.storage.store import TripPlannerStore
 
 logger = logging.getLogger("tripplanner.worker")
+
+
+def _configure_worker_event_loop_policy() -> None:
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 class JobWorker:
@@ -172,12 +178,14 @@ async def run_postgres_worker(settings: Settings) -> None:
     log_handler = install_jsonl_logging(settings)
     database = PostgresDatabase(settings)
     try:
+        logger.info("Starting PostgreSQL job worker and connecting to database")
         await database.open()
         from tripplanner.storage.postgres import initialize_schema
 
         await initialize_schema(database)
         store = PostgresTripPlannerStore(database)
         await store.initialize_provider_mode(settings.default_provider_mode)
+        logger.info("PostgreSQL job worker is ready and waiting for jobs")
         providers = {
             mode: create_provider(settings, mode)
             for mode in ("mock", "ollama", "openai_compat")
@@ -235,4 +243,5 @@ async def run_postgres_worker(settings: Settings) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
+    _configure_worker_event_loop_policy()
     asyncio.run(run_postgres_worker(Settings()))

@@ -434,7 +434,11 @@ def test_provider_gateway_does_not_retry_beyond_retry_after_cap() -> None:
 
 def test_live_provider_requires_configuration_at_startup() -> None:
     with pytest.raises(ValidationError, match="OPENAI_COMPAT_API_KEY is required"):
-        Settings(provider="openai_compat")
+        Settings(
+            _env_file=None,
+            provider="openai_compat",
+            openai_compat_api_key=None,
+        )
 
 
 def test_openai_compatible_free_tier_needs_no_token_price_configuration() -> None:
