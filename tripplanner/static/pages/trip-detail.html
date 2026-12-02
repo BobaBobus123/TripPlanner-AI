@@ -13,7 +13,14 @@
                   <span class="status-pill" id="detail-status"></span>
                 </div>
                 <div class="job-summary">
-                  <progress class="indeterminate" id="job-progress-bar" aria-label="План створюється"></progress>
+                  <div class="route-loader" id="job-progress-bar" role="progressbar" aria-label="План створюється">
+                    <svg viewBox="0 0 120 28" fill="none" width="120" height="28" aria-hidden="true">
+                      <path class="route-loader-track" d="M10 14 Q 35 4, 60 14 T 110 14" stroke="currentColor" stroke-width="2" stroke-dasharray="4 4"/>
+                      <circle cx="10" cy="14" r="4" fill="currentColor" opacity=".45"/>
+                      <circle class="route-loader-dot" cx="60" cy="14" r="5" fill="currentColor"/>
+                      <circle cx="110" cy="14" r="4" fill="currentColor" opacity=".45"/>
+                    </svg>
+                  </div>
                   <p class="job-message" id="job-message" role="status" aria-live="polite"></p>
                 </div>
                 <ol class="progress-steps" id="progress-steps" aria-label="Етапи створення плану">

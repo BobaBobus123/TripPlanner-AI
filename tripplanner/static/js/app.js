@@ -219,6 +219,7 @@
       }
 
       function updateTripPreview() {
+        if (!previewDestination) return;
         previewDestination.textContent = fields.destination.value.trim() || "Куди вирушимо?";
         previewOrigin.textContent = fields.origin.value.trim()
           ? `Виїзд із: ${fields.origin.value.trim()}`
@@ -248,27 +249,40 @@
         }
       }
 
-      document.querySelector("#fill-example").addEventListener("click", () => {
+      function showToast(message, isError = false) {
+        const region = document.querySelector("#toast-region");
+        if (!region || !message) return;
+        const toast = document.createElement("div");
+        toast.className = `toast${isError ? " error" : ""}`;
+        toast.textContent = message;
+        region.append(toast);
+        window.setTimeout(() => {
+          toast.classList.add("is-leaving");
+          window.setTimeout(() => toast.remove(), 220);
+        }, 3200);
+      }
+
+      function applyTripPreset(preset, statusMessage) {
         const start = new Date();
-        start.setDate(start.getDate() + 1);
+        start.setDate(start.getDate() + (preset.offsetDays || 1));
         const end = new Date(start);
-        end.setDate(end.getDate() + 2);
+        end.setDate(end.getDate() + (preset.durationDays || 3) - 1);
         const dateInputValue = (value) => {
           const localDate = new Date(value.getTime() - value.getTimezoneOffset() * 60000);
           return localDate.toISOString().slice(0, 10);
         };
-        fields.destination.value = "Львів";
-        fields.origin.value = "Київ";
+        fields.destination.value = preset.destination;
+        fields.origin.value = preset.origin || "";
         fields.start_date.value = dateInputValue(start);
         fields.end_date.value = dateInputValue(end);
-        fields.budget.value = "12000";
-        fields.currency.value = "UAH";
-        fields.traveler_count.value = "2";
-        fields.interests.value = "Архітектура\nМісцева кухня";
-        fields.constraints.value = "Без тривалих піших маршрутів";
-        fields.travel_style.value = "balanced";
-        fields.accommodation_type.value = "hostel";
-        document.querySelector("#weather-required").checked = false;
+        fields.budget.value = String(preset.budget);
+        fields.currency.value = preset.currency;
+        fields.traveler_count.value = String(preset.travelers);
+        fields.interests.value = (preset.interests || []).join("\n");
+        fields.constraints.value = (preset.constraints || []).join("\n");
+        fields.travel_style.value = preset.travelStyle || "balanced";
+        fields.accommodation_type.value = preset.accommodationType ?? "";
+        document.querySelector("#weather-required").checked = Boolean(preset.weatherRequired);
         for (const field of [
           fields.destination,
           fields.origin,
@@ -279,19 +293,98 @@
           fields.traveler_count,
           fields.interests,
           fields.constraints,
+          fields.travel_style,
+          fields.accommodation_type,
         ]) {
           field.dispatchEvent(new Event("input", {bubbles: true}));
           field.dispatchEvent(new Event("change", {bubbles: true}));
         }
-        currencyPreset.value = "UAH";
+        currencyPreset.value = preset.currency;
         updateDateRange();
         updateBudgetSummary();
         updatePreferenceCounters();
         syncPreferenceButtons("interests");
         syncPreferenceButtons("constraints");
+        syncVisualSelectCards("travel-style");
+        syncVisualSelectCards("accommodation-type");
         if (rememberSettings.checked) savePlanPreferences();
-        document.querySelector("#example-status").textContent =
-          "Приклад Львова заповнено. Перевірте дати, бюджет і побажання перед надсиланням.";
+        const exampleStatus = document.querySelector("#example-status");
+        if (exampleStatus && statusMessage) {
+          exampleStatus.hidden = false;
+          exampleStatus.textContent = statusMessage;
+        }
+      }
+
+      document.querySelector("#fill-example").addEventListener("click", () => {
+        applyTripPreset(
+          {
+            destination: "Львів",
+            origin: "Київ",
+            offsetDays: 1,
+            durationDays: 3,
+            budget: 12000,
+            currency: "UAH",
+            travelers: 2,
+            interests: ["Архітектура", "Місцева кухня"],
+            constraints: ["Без тривалих піших маршрутів"],
+            travelStyle: "balanced",
+            accommodationType: "hostel",
+            weatherRequired: false
+          },
+          "Приклад Львова заповнено. Перевірте дати, бюджет і побажання перед надсиланням."
+        );
+      });
+
+      const quickIdeaPresets = {
+        lviv: {
+          destination: "Львів",
+          origin: "Київ",
+          offsetDays: 3,
+          durationDays: 3,
+          budget: 12000,
+          currency: "UAH",
+          travelers: 2,
+          interests: ["Архітектура", "Місцеві ринки й кава", "Місцева кухня"],
+          constraints: [],
+          travelStyle: "balanced",
+          accommodationType: "apartment"
+        },
+        carpathians: {
+          destination: "Карпати",
+          origin: "Львів",
+          offsetDays: 4,
+          durationDays: 5,
+          budget: 18000,
+          currency: "UAH",
+          travelers: 2,
+          interests: ["Природа"],
+          constraints: ["Спокійний темп і перерви"],
+          travelStyle: "balanced",
+          accommodationType: "guesthouse"
+        },
+        prague: {
+          destination: "Прага",
+          origin: "Київ",
+          offsetDays: 7,
+          durationDays: 4,
+          budget: 900,
+          currency: "EUR",
+          travelers: 2,
+          interests: ["Архітектура", "Музеї та історія", "Місцева кухня"],
+          constraints: [],
+          travelStyle: "balanced",
+          accommodationType: "hotel"
+        }
+      };
+
+      document.querySelectorAll("[data-quick-idea]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const preset = quickIdeaPresets[button.dataset.quickIdea];
+          if (!preset) return;
+          await navigateTo("/new");
+          applyTripPreset(preset, `Підставлено сценарій «${preset.destination}». Налаштуйте деталі під себе.`);
+          showToast(`Заповнено сценарій: ${preset.destination}`);
+        });
       });
 
       function syncCurrencyPreset() {
@@ -904,20 +997,89 @@
         return sourceBadge;
       }
 
+      function createSvgIcon(paths, size = 18) {
+        const svgNS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(svgNS, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.9");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("width", String(size));
+        svg.setAttribute("height", String(size));
+        svg.setAttribute("aria-hidden", "true");
+        for (const [tag, attrs] of paths) {
+          const node = document.createElementNS(svgNS, tag);
+          for (const [key, val] of Object.entries(attrs)) {
+            node.setAttribute(key, String(val));
+          }
+          svg.append(node);
+        }
+        return svg;
+      }
+
+      function destinationTheme(destination = "") {
+        const text = destination.toLocaleLowerCase("uk-UA");
+        if (/карпат|говер|буков|альп|alps|tatr|татр|mountain|zakopane/.test(text)) return "mountains";
+        if (/барсел|barcel|одес|odes|море|coast|nice|split|ніцц|лісабон|lisbon/.test(text)) return "coast";
+        if (/праг|prague|крак|krak|віден|vienna|париж|paris|рим|rome|лондон|london/.test(text)) return "europe";
+        return "old-town";
+      }
+
+      function createDestinationArtwork(destination) {
+        const theme = destinationTheme(destination);
+        const cover = document.createElement("div");
+        cover.className = "trip-card-cover";
+        cover.dataset.theme = theme;
+        const iconPaths = {
+          mountains: [
+            ["path", {d: "m3 20 6-11 4 6 3-4 5 9H3Z"}],
+            ["path", {d: "m9 9 2.2 3.5"}]
+          ],
+          coast: [
+            ["circle", {cx: 12, cy: 8, r: 3}],
+            ["path", {d: "M2 15c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"}],
+            ["path", {d: "M2 19c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"}]
+          ],
+          europe: [
+            ["path", {d: "M4 21h16"}],
+            ["path", {d: "M6 21V11l6-7 6 7v10"}],
+            ["path", {d: "M10 21v-5a2 2 0 1 1 4 0v5"}]
+          ],
+          "old-town": [
+            ["path", {d: "M3 21h18"}],
+            ["path", {d: "M5 21V9l4-3 4 3v12"}],
+            ["path", {d: "M13 21V11l3-2 3 2v10"}]
+          ]
+        };
+        cover.append(createSvgIcon(iconPaths[theme], 22));
+        return cover;
+      }
+
+      function tripSnippet(job) {
+        if (job.plan && Array.isArray(job.plan.days)) {
+          const daysCount = job.plan.days.length;
+          const placesCount = job.plan.days.reduce(
+            (sum, day) => sum + (Array.isArray(day.activities) ? day.activities.length : 0),
+            0
+          );
+          return `${daysCount} дн. · ${placesCount} місць`;
+        }
+        return job.status === "completed" ? "Маршрут готовий" : statusLabel(job.status);
+      }
+
       function createTripCard(job) {
         const card = document.createElement("article");
         card.className = "trip-card";
         const top = document.createElement("div");
         top.className = "trip-card-top";
-        const icon = document.createElement("span");
-        icon.className = "stat-icon";
-        icon.setAttribute("aria-hidden", "true");
-        icon.textContent = "↗";
+        const artwork = createDestinationArtwork(job.destination || "");
         const badge = document.createElement("span");
         badge.className = "status-pill";
         badge.dataset.status = job.status;
         badge.textContent = statusLabel(job.status);
-        top.append(icon, badge);
+        top.append(artwork, badge);
         const sourceBadge = createSourceBadge(job.plan?.source);
         if (sourceBadge) top.append(sourceBadge);
         const heading = document.createElement("h3");
@@ -925,12 +1087,15 @@
         const dates = document.createElement("p");
         dates.className = "trip-card-date";
         dates.textContent = formattedTripDates(job);
+        const meta = document.createElement("p");
+        meta.className = "trip-card-meta";
+        meta.textContent = tripSnippet(job);
         const link = document.createElement("a");
         link.className = "button secondary small";
         link.href = `/trips/${encodeURIComponent(job.id)}`;
         link.dataset.nav = "";
         link.textContent = "Відкрити план →";
-        card.append(top, heading, dates, link);
+        card.append(top, heading, dates, meta, link);
         return card;
       }
 
@@ -1033,10 +1198,30 @@
         }
       }
 
+      function renderTripSkeletons(dashboardList, historyList) {
+        if (!tripJobs.length && !dashboardList.children.length) {
+          for (let i = 0; i < 3; i += 1) {
+            const skel = document.createElement("div");
+            skel.className = "skeleton-card";
+            skel.setAttribute("aria-hidden", "true");
+            dashboardList.append(skel);
+          }
+        }
+        if (!tripJobs.length && !historyList.children.length) {
+          for (let i = 0; i < 3; i += 1) {
+            const skel = document.createElement("div");
+            skel.className = "skeleton-row";
+            skel.setAttribute("aria-hidden", "true");
+            historyList.append(skel);
+          }
+        }
+      }
+
       async function loadTrips() {
         const list = document.querySelector("#history-list");
         const dashboardList = document.querySelector("#dashboard-trip-list");
         const dashboardEmpty = document.querySelector("#dashboard-empty");
+        renderTripSkeletons(dashboardList, list);
         try {
           const response = await apiFetch("/api/v1/jobs");
           if (response.status === 401) {
@@ -1260,14 +1445,50 @@
         currentStep = step;
         panels.forEach((panel) => { panel.hidden = Number(panel.dataset.step) !== step; });
         stepMarkers.forEach((marker, index) => {
-          if (index + 1 === step) marker.setAttribute("aria-current", "step");
-          else marker.removeAttribute("aria-current");
+          const badge = marker.querySelector("span");
+          if (index + 1 === step) {
+            marker.setAttribute("aria-current", "step");
+            delete marker.dataset.stepDone;
+            if (badge) badge.textContent = String(index + 1);
+          } else if (index + 1 < step) {
+            marker.removeAttribute("aria-current");
+            marker.dataset.stepDone = "true";
+            if (badge) badge.textContent = "✓";
+          } else {
+            marker.removeAttribute("aria-current");
+            delete marker.dataset.stepDone;
+            if (badge) badge.textContent = String(index + 1);
+          }
         });
         if (focusField) {
           document.querySelector(`#${step === 1 ? "destination" : step === 2 ? "interests" : "review-title"}`).focus();
         }
         if (step === 3) renderReview();
       }
+
+      function syncVisualSelectCards(selectId) {
+        const select = document.getElementById(selectId);
+        const group = document.querySelector(`[data-select-cards="${selectId}"]`);
+        if (!select || !group) return;
+        group.querySelectorAll("[data-select-value]").forEach((button) => {
+          button.setAttribute("aria-checked", String(button.dataset.selectValue === select.value));
+        });
+      }
+
+      document.querySelectorAll("[data-select-cards]").forEach((group) => {
+        const selectId = group.dataset.selectCards;
+        const select = document.getElementById(selectId);
+        if (!select) return;
+        group.addEventListener("click", (event) => {
+          const button = event.target.closest("[data-select-value]");
+          if (!button) return;
+          select.value = button.dataset.selectValue;
+          syncVisualSelectCards(selectId);
+          select.dispatchEvent(new Event("change", {bubbles: true}));
+        });
+        select.addEventListener("change", () => syncVisualSelectCards(selectId));
+        syncVisualSelectCards(selectId);
+      });
 
       function parseList(value) {
         return value.split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
@@ -1372,6 +1593,8 @@
           updateBudgetSummary();
           syncPreferenceButtons("interests");
           syncPreferenceButtons("constraints");
+          syncVisualSelectCards("travel-style");
+          syncVisualSelectCards("accommodation-type");
           syncCurrencyPreset();
           updatePreferenceCounters();
           rememberStatus.textContent = "Збережені налаштування відновлено. Перевірте дати перед створенням плану.";
@@ -1548,6 +1771,57 @@
         if ([71, 73, 75, 77, 85, 86].includes(code)) return "Сніг";
         if ([95, 96, 99].includes(code)) return "Гроза";
         return "Погода";
+      }
+
+      function createWeatherIcon(code) {
+        if (code === 0 || code === 1) {
+          return createSvgIcon([
+            ["circle", {cx: 12, cy: 12, r: 4}],
+            ["path", {d: "M12 2v2"}],
+            ["path", {d: "M12 20v2"}],
+            ["path", {d: "m4.9 4.9 1.4 1.4"}],
+            ["path", {d: "m17.7 17.7 1.4 1.4"}],
+            ["path", {d: "M2 12h2"}],
+            ["path", {d: "M20 12h2"}],
+            ["path", {d: "m6.3 17.7-1.4 1.4"}],
+            ["path", {d: "m19.1 4.9-1.4 1.4"}]
+          ], 16);
+        }
+        if (code === 2) {
+          return createSvgIcon([
+            ["path", {d: "M12 2v2"}],
+            ["path", {d: "m4.9 4.9 1.4 1.4"}],
+            ["path", {d: "M20 12h2"}],
+            ["path", {d: "m19.1 4.9-1.4 1.4"}],
+            ["path", {d: "M15.9 10a4 4 0 0 0-7.7-1"}],
+            ["path", {d: "M17.5 21H7a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17 12a3.5 3.5 0 0 1 .5 9Z"}]
+          ], 16);
+        }
+        if ([61, 63, 65, 66, 67, 80, 81, 82, 51, 53, 55, 56, 57].includes(code)) {
+          return createSvgIcon([
+            ["path", {d: "M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"}],
+            ["path", {d: "M8 19v2"}],
+            ["path", {d: "M12 19v2"}],
+            ["path", {d: "M16 19v2"}]
+          ], 16);
+        }
+        if ([71, 73, 75, 77, 85, 86].includes(code)) {
+          return createSvgIcon([
+            ["path", {d: "M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"}],
+            ["path", {d: "M8 19h.01"}],
+            ["path", {d: "M12 21h.01"}],
+            ["path", {d: "M16 19h.01"}]
+          ], 16);
+        }
+        if ([95, 96, 99].includes(code)) {
+          return createSvgIcon([
+            ["path", {d: "M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"}],
+            ["path", {d: "m13 13-3 5h4l-2 4"}]
+          ], 16);
+        }
+        return createSvgIcon([
+          ["path", {d: "M17.5 19H7a5 5 0 0 1-.4-9.98A6 6 0 0 1 18 11a4 4 0 0 1-.5 8Z"}]
+        ], 16);
       }
 
       function placeName(activity) {
@@ -1753,11 +2027,13 @@
           try {
             await navigator.clipboard.writeText(lines.join("\n"));
             copyButton.textContent = "План скопійовано";
+            showToast("План скопійовано до буфера обміну.");
             window.setTimeout(() => {
               if (copyButton.isConnected) copyButton.textContent = "Скопіювати план";
             }, 2500);
           } catch {
             copyButton.textContent = "Копіювання недоступне";
+            showToast("Не вдалося скопіювати план.", true);
           }
         });
         const jsonLink = document.createElement("a");
@@ -1778,6 +2054,7 @@
           variantStatus.hidden = false;
           variantStatus.classList.toggle("error", Boolean(lastSavedPlanNotice.isError));
           variantStatus.textContent = lastSavedPlanNotice.text;
+          showToast(lastSavedPlanNotice.text, Boolean(lastSavedPlanNotice.isError));
           lastSavedPlanNotice = null;
         }
         target.append(actions, variantNote, variantStatus);
@@ -1886,9 +2163,75 @@
           hasDetails = true;
         }
 
+        const visitedStorageKey = `tripplanner:visited:${jobId}`;
+        let visitedSet = new Set();
+        try {
+          const savedVisited = JSON.parse(localStorage.getItem(visitedStorageKey) || "[]");
+          if (Array.isArray(savedVisited)) {
+            visitedSet = new Set(savedVisited.filter((entry) => typeof entry === "string"));
+          }
+        } catch {
+          visitedSet = new Set();
+        }
+        const totalActivities = plan.days.reduce(
+          (sum, day) => sum + (Array.isArray(day.activities) ? day.activities.length : 0),
+          0
+        );
+        const dayControlsBar = document.createElement("div");
+        dayControlsBar.className = "day-controls-bar";
+        const dayTabs = document.createElement("div");
+        dayTabs.className = "day-tabs";
+        dayTabs.setAttribute("role", "tablist");
+        dayTabs.setAttribute("aria-label", "Фільтр днів маршруту");
+        const visitedSummary = document.createElement("span");
+        visitedSummary.className = "visited-summary";
+        const updateVisitedSummary = () => {
+          const doneCount = Array.from(visitedSet).length;
+          visitedSummary.textContent = `Відвідано ${doneCount} з ${totalActivities} місць`;
+        };
+        updateVisitedSummary();
+
+        const dayCards = [];
+        const selectDayTab = (selectedKey) => {
+          dayTabs.querySelectorAll(".day-tab").forEach((tab) => {
+            const active = tab.dataset.dayTab === selectedKey;
+            tab.setAttribute("aria-selected", String(active));
+          });
+          dayCards.forEach((card, index) => {
+            card.hidden = selectedKey !== "all" && selectedKey !== String(index);
+          });
+        };
+
+        if (plan.days.length > 1) {
+          const allTab = document.createElement("button");
+          allTab.type = "button";
+          allTab.className = "day-tab";
+          allTab.role = "tab";
+          allTab.dataset.dayTab = "all";
+          allTab.setAttribute("aria-selected", "true");
+          allTab.textContent = "Усі дні";
+          allTab.addEventListener("click", () => selectDayTab("all"));
+          dayTabs.append(allTab);
+          plan.days.forEach((_, idx) => {
+            const tab = document.createElement("button");
+            tab.type = "button";
+            tab.className = "day-tab";
+            tab.role = "tab";
+            tab.dataset.dayTab = String(idx);
+            tab.setAttribute("aria-selected", "false");
+            tab.textContent = `День ${idx + 1}`;
+            tab.addEventListener("click", () => selectDayTab(String(idx)));
+            dayTabs.append(tab);
+          });
+          dayControlsBar.append(dayTabs);
+        }
+        dayControlsBar.append(visitedSummary);
+        target.append(dayControlsBar);
+
         for (const [dayIndex, day] of plan.days.entries()) {
           const article = document.createElement("article");
           article.className = "result-day";
+          dayCards.push(article);
           const dayHeading = document.createElement("div");
           dayHeading.className = "result-day-heading";
           const dayNumber = document.createElement("span");
@@ -1906,6 +2249,7 @@
           const weatherLine = document.createElement("p");
           weatherLine.className = "day-weather";
           if (weather) {
+            weatherLine.append(createWeatherIcon(weather.weather_code));
             const condition = weatherDescription(weather.weather_code);
             const temperature = weather.temperature_min !== null && weather.temperature_max !== null
               ? `${weather.temperature_min}–${weather.temperature_max} °C`
@@ -1913,7 +2257,7 @@
             const rain = weather.precipitation_probability !== null
               ? ` · опади ${weather.precipitation_probability}%`
               : "";
-            weatherLine.textContent = `${condition} · ${temperature}${rain}`;
+            weatherLine.append(document.createTextNode(`${condition} · ${temperature}${rain}`));
           } else {
             weatherLine.textContent = "Прогноз на цей день поки недоступний";
           }
@@ -1933,8 +2277,12 @@
           dayHeading.append(routeLink);
           const list = document.createElement("ol");
           list.className = "result-activities";
-          for (const activity of day.activities) {
+          for (const [activityIndex, activity] of day.activities.entries()) {
             const item = document.createElement("li");
+            const visitKey = `${day.date}:${activityIndex}`;
+            if (visitedSet.has(visitKey)) item.classList.add("is-visited");
+            const itemHeader = document.createElement("div");
+            itemHeader.className = "activity-item-header";
             const metadata = document.createElement("div");
             metadata.className = "activity-tags";
             const timeBlockLabels = {
@@ -1964,6 +2312,26 @@
               categoryTag.textContent = category;
               metadata.append(categoryTag);
             }
+            const visitedLabel = document.createElement("label");
+            visitedLabel.className = "activity-visited-toggle";
+            const visitedCheckbox = document.createElement("input");
+            visitedCheckbox.type = "checkbox";
+            visitedCheckbox.checked = visitedSet.has(visitKey);
+            visitedCheckbox.addEventListener("change", () => {
+              if (visitedCheckbox.checked) visitedSet.add(visitKey);
+              else visitedSet.delete(visitKey);
+              item.classList.toggle("is-visited", visitedCheckbox.checked);
+              updateVisitedSummary();
+              try {
+                localStorage.setItem(visitedStorageKey, JSON.stringify(Array.from(visitedSet)));
+              } catch {
+                // Ignore storage quota errors
+              }
+            });
+            const visitedText = document.createElement("span");
+            visitedText.textContent = "Відвідано";
+            visitedLabel.append(visitedCheckbox, visitedText);
+            itemHeader.append(metadata, visitedLabel);
             const place = document.createElement("strong");
             place.textContent = placeName(activity);
             const map = document.createElement("a");
@@ -1973,7 +2341,7 @@
             map.target = "_blank";
             map.rel = "noopener noreferrer";
             map.textContent = "Знайти на мапі ↗";
-            item.append(metadata, place);
+            item.append(itemHeader, place);
             if (typeof activity !== "string") {
               const action = document.createElement("p");
               action.textContent = activity.action;
@@ -2627,7 +2995,9 @@
             throw new Error(body.error?.message || "Цей режим наразі недоступний на сервері.");
           }
           planningModeState = body;
-          renderPlanningModeUI(`Обрано режим «${planningModeLabel(planningModeState.mode)}».`);
+          const switchedMessage = `Обрано режим «${planningModeLabel(planningModeState.mode)}».`;
+          renderPlanningModeUI(switchedMessage);
+          showToast(switchedMessage);
           if (currentStep === 3) renderReview();
         } catch (error) {
           renderPlanningModeUI(
@@ -2680,6 +3050,7 @@
           rememberSettings.checked = false;
           rememberStatus.textContent = "За замовчуванням дані форми не зберігаються.";
           settingsStatus.textContent = "Збережені поля форми очищено з цього браузера.";
+          showToast("Збережену форму очищено.");
         } catch {
           settingsStatus.textContent = "Браузер не дозволив очистити локальні налаштування.";
         }
@@ -2779,6 +3150,7 @@
           }
           pendingDeleteJobId = null;
           deleteTripDialog.close();
+          showToast("Маршрут видалено.");
           await loadTrips();
         } catch (error) {
           deleteTripStatus.textContent = error instanceof Error
