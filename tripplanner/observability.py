@@ -210,17 +210,22 @@ def _allowlisted_record(record: logging.LogRecord) -> logging.LogRecord | None:
 
 
 def install_jsonl_logging(settings: Settings) -> AllowlistedJsonlHandler:
+    logger = logging.getLogger("tripplanner")
+    if logger.level == logging.NOTSET or logger.level > logging.INFO:
+        logger.setLevel(logging.INFO)
     handler = AllowlistedJsonlHandler(
         settings.app_log_path,
         settings.app_log_max_bytes,
         settings.app_log_backup_count,
     )
-    logging.getLogger("tripplanner").addHandler(handler)
+    logger.addHandler(handler)
     return handler
 
 
 def install_stdout_logging() -> AllowlistedStreamHandler:
     logger = logging.getLogger("tripplanner")
+    if logger.level == logging.NOTSET or logger.level > logging.INFO:
+        logger.setLevel(logging.INFO)
     handler = AllowlistedStreamHandler()
     logger.addHandler(handler)
     logger.propagate = False

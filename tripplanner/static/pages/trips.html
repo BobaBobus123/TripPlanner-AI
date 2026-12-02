@@ -6,8 +6,11 @@
               <div class="list-toolbar">
                 <p id="trips-summary">Завантажуємо список…</p>
                 <div class="trip-filters">
-                  <label class="sr-only" for="trip-search">Пошук за напрямком</label>
-                  <input id="trip-search" type="search" placeholder="Знайти подорож" autocomplete="off">
+                  <div class="search-field">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <label class="sr-only" for="trip-search">Пошук за напрямком</label>
+                    <input id="trip-search" type="search" placeholder="Знайти подорож" autocomplete="off">
+                  </div>
                   <label class="sr-only" for="trip-status-filter">Фільтр за статусом</label>
                   <select id="trip-status-filter">
                     <option value="">Усі статуси</option>

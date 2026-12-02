@@ -124,3 +124,30 @@ def test_unhandled_failure_log_keeps_request_id_without_exception_details(capsys
     assert '"request_id":"a8e0732e-d1a0-4e5c-9fdf-154b3c6017e9"' in output
     assert '"exception_type":"RuntimeError"' in output
     assert "private diagnostic" not in output
+
+
+def test_stdout_logging_enables_info_events_without_pii(capsys) -> None:
+    app_logger = logging.getLogger("tripplanner")
+    previous_level = app_logger.level
+    app_logger.setLevel(logging.NOTSET)
+    handler = install_stdout_logging()
+    try:
+        logging.getLogger("tripplanner.ai").info(
+            "AI context assembled",
+            extra={
+                "context_hash": "c" * 64,
+                "context_tokens_estimate": 150,
+                "context_token_budget": 3000,
+                "context_layers": ["trip"],
+                "context_truncated": False,
+                "email": "traveler@example.com",
+            },
+        )
+    finally:
+        remove_stdout_logging(handler)
+        app_logger.setLevel(previous_level)
+
+    output = capsys.readouterr().out
+    assert '"event":"ai_context_assembled"' in output
+    assert '"context_tokens_estimate":150' in output
+    assert "traveler@example.com" not in output

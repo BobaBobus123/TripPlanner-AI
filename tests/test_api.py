@@ -940,14 +940,30 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "sidebar-create" not in page.text
     assert 'id="delete-account-open"' not in dashboard_markup
     assert 'id="delete-account-open"' in account_markup
+    assert 'id="planning-mode-card"' in account_markup
+    assert 'data-planning-mode="mock"' in account_markup
+    assert 'data-planning-mode="openai_compat"' in account_markup
+    assert 'data-planning-mode="ollama"' in account_markup
+    assert 'id="clear-saved-form-settings"' in account_markup
+    assert 'id="account-logout-button"' in account_markup
     assert 'href="/account"' in page.text
     assert 'id="trip-search"' in trips_markup
     assert 'id="trip-status-filter"' in trips_markup
     assert 'id="delete-trip-dialog"' in client.get("/assets/pages/dialogs.html").text
     assert "Створити новий варіант" in app_script
     assert "/variants" in app_script
+    assert "plan-version-badge" in app_script
+    assert '[data-field="time_block"]' in app_script
+    assert "/api/v1/settings/account-provider" in app_script
+    assert "innerHTML" not in app_script
+    assert "GOOGLE_MAPS_API_KEY" not in app_script
+    assert ".env" not in app_script
+    assert ".env" not in account_markup
+    assert ".env" not in new_trip_markup
     assert "планувальник пропонує маршрут" not in dashboard_markup
     assert 'list="destination-options"' in new_trip_markup
+    assert 'id="preview-planning-mode"' in new_trip_markup
+    assert 'data-planning-mode-group' in new_trip_markup
     assert 'id="budget-summary"' in new_trip_markup
     assert 'id="preview-destination"' in new_trip_markup
     assert 'id="travel-style" name="travel_style"' in new_trip_markup
@@ -1136,3 +1152,66 @@ def test_google_maps_endpoint_explains_missing_server_key() -> None:
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "maps_not_configured"
+
+
+def test_mock_provider_does_not_exhaust_paid_daily_budget(monkeypatch) -> None:
+    async def no_live_data(
+        service: LiveTravelService, request: PlanRequest
+    ) -> LiveTravelInfo:
+        del service, request
+        return LiveTravelInfo()
+
+    monkeypatch.setattr(LiveTravelService, "collect", no_live_data)
+    settings = Settings(
+        storage_backend="memory",
+        provider="mock",
+        daily_budget_usd="0.0001",
+        input_cost_per_million_tokens="1000",
+        output_cost_per_million_tokens="1000",
+    )
+    with TestClient(create_app(settings)) as client:
+        csrf = register(client)
+        created = client.post(
+            "/api/v1/jobs",
+            json=valid_request(),
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert created.status_code == 202
+        job_id = created.json()["job"]["id"]
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            job = client.get(f"/api/v1/jobs/{job_id}").json()["job"]
+            if job["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.05)
+
+    assert job["status"] == "completed"
+    assert job["plan"]["source"] == "mock"
+
+
+def test_render_plan_markdown_includes_legacy_string_activities() -> None:
+    from tripplanner.main import render_plan_markdown
+    from tripplanner.models import ItineraryDay, PlanResponse
+
+    plan = PlanResponse(
+        id="plan-1",
+        destination="Lviv",
+        start_date="2027-05-10",
+        end_date="2027-05-10",
+        currency="UAH",
+        budget="1000",
+        traveler_count=1,
+        days=[
+            ItineraryDay(
+                date="2027-05-10",
+                activities=["Прогулянка площею Ринок у центрі міста", "Відвідування кав'ярні"],
+            )
+        ],
+        missing_data=["current_prices", "opening_hours", "budget_estimates"],
+        source="mock",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    markdown = render_plan_markdown(plan)
+    assert "Прогулянка площею Ринок у центрі міста" in markdown
+    assert "Відвідування кав'ярні" in markdown

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import sys
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -125,8 +126,11 @@ class JobWorker:
             await self._store.update_job(
                 job_id, "failed", message, error_code=exc.code.value
             )
-        except Exception:
-            logger.exception("Unexpected trip planning worker failure", extra={"job_id": job_id})
+        except Exception as exc:
+            logger.exception(
+                "Unexpected trip planning worker failure",
+                extra={"job_id": job_id, "exception_type": type(exc).__name__},
+            )
             if await self._store.get_job_status(job_id) == "cancel_requested":
                 await self._store.update_job(job_id, "cancelled", "Завдання скасовано.")
             else:
@@ -199,6 +203,15 @@ async def run_postgres_worker(settings: Settings) -> None:
             for mode in ("mock", "ollama", "openai_compat")
         }
         budget = DailyBudget(settings, store)
+        zero_cost_budget = DailyBudget(
+            settings.model_copy(
+                update={
+                    "input_cost_per_million_tokens": Decimal("0"),
+                    "output_cost_per_million_tokens": Decimal("0"),
+                }
+            ),
+            store,
+        )
         provider_semaphore = asyncio.Semaphore(settings.max_concurrent_ai_requests)
         circuit_breakers = {
             mode: CircuitBreaker(
@@ -211,7 +224,7 @@ async def run_postgres_worker(settings: Settings) -> None:
             mode: PlanOrchestrator(
                 provider,
                 settings,
-                budget,
+                budget if mode == "openai_compat" else zero_cost_budget,
                 fallback_provider=providers["mock"] if mode != "mock" else None,
                 provider_gateway=ProviderGateway(
                     provider,

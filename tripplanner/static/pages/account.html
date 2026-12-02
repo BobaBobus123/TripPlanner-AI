@@ -1,10 +1,62 @@
 <section class="page-view" id="account-page" data-view="account" hidden>
   <div class="section-heading">
-    <div><p class="eyebrow">НАЛАШТУВАННЯ</p><h2>Акаунт і дані</h2></div>
+    <div><p class="eyebrow">НАЛАШТУВАННЯ</p><h2>Акаунт і режим планування</h2></div>
+    <a class="button secondary small" href="/dashboard" data-nav>← На огляд</a>
   </div>
+  <section class="card account-card planning-mode-card" id="planning-mode-card" aria-labelledby="planning-mode-title">
+    <div class="planning-mode-header">
+      <div>
+        <h3 id="planning-mode-title">Режим планування маршрутів</h3>
+        <p class="hint">Оберіть, який генератор використовуватиметься для ваших нових подорожей. Вибір зберігається в обліковому записі.</p>
+      </div>
+      <span class="status-pill" id="planning-mode-badge">Перевіряємо…</span>
+    </div>
+    <div class="planning-mode-grid" role="radiogroup" aria-labelledby="planning-mode-title" data-planning-mode-group>
+      <button type="button" class="mode-option-card" role="radio" aria-checked="false" data-planning-mode="mock">
+        <span class="mode-option-top">
+          <span class="mode-option-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          </span>
+          <span class="mode-option-tag" data-mode-tag>Доступно</span>
+        </span>
+        <strong>Демо-режим</strong>
+        <span class="mode-option-desc">Швидкий безкоштовний маршрут із перевіреного довідника без звернення до зовнішнього AI.</span>
+      </button>
+      <button type="button" class="mode-option-card" role="radio" aria-checked="false" data-planning-mode="openai_compat">
+        <span class="mode-option-top">
+          <span class="mode-option-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
+          </span>
+          <span class="mode-option-tag" data-mode-tag>Перевірка</span>
+        </span>
+        <strong>Хмарний AI</strong>
+        <span class="mode-option-desc">Гнучке персоналізоване планування маршруту під ваші інтереси й темп через хмарну модель.</span>
+      </button>
+      <button type="button" class="mode-option-card" role="radio" aria-checked="false" data-planning-mode="ollama">
+        <span class="mode-option-top">
+          <span class="mode-option-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>
+          </span>
+          <span class="mode-option-tag" data-mode-tag>Перевірка</span>
+        </span>
+        <strong>Локальна модель (Ollama)</strong>
+        <span class="mode-option-desc">Генерація через приватну локальну модель без передавання запиту у зовнішню хмару.</span>
+      </button>
+    </div>
+    <p class="provider-settings-status" id="planning-mode-status" role="status" aria-live="polite"></p>
+    <div class="admin-mode-bar" id="global-planning-mode-box" hidden>
+      <p class="hint">Ви адміністратор сервісу: можете зберегти поточний вибір як режим за замовчуванням для нових користувачів.</p>
+      <button type="button" class="button secondary small" id="apply-global-planning-mode">Зробити глобальним за замовчуванням</button>
+    </div>
+  </section>
   <section class="card account-card" aria-labelledby="account-profile-title">
     <h3 id="account-profile-title">Ваш обліковий запис</h3>
-    <p class="hint">Увійшли як <strong id="account-page-email"></strong>.</p>
+    <p class="hint">Увійшли як <strong id="account-page-email"></strong>. Усі створені маршрути та версії зберігаються у вашому обліковому записі.</p>
+    <div class="account-card-actions">
+      <button type="button" class="button secondary small" id="clear-saved-form-settings">Очистити збережену форму в браузері</button>
+      <button type="button" class="button secondary small" id="account-logout-button">Завершити сеанс</button>
+    </div>
+    <p class="hint" id="account-settings-status" role="status" aria-live="polite" hidden></p>
   </section>
   <section class="card account-danger-zone" aria-labelledby="account-danger-title">
     <div>

@@ -26,6 +26,9 @@ def run(base_url: str, demo_token: str, timeout: float) -> None:
         health_data = health.json()
         if not health_data.get("checks", {}).get("ready"):
             fail("/health does not report readiness")
+        ready = client.get("/health/ready")
+        if ready.status_code != 200 or ready.json().get("status") != "ready":
+            fail(f"/health/ready returned HTTP {ready.status_code}")
         print(
             "health:",
             health_data.get("status"),
@@ -101,6 +104,14 @@ def run(base_url: str, demo_token: str, timeout: float) -> None:
         if job["status"] != "completed" or not job.get("plan"):
             fail(f"Mock job ended in status {job['status']}")
         print("mock scenario: completed")
+
+        exported_md = client.get(f"/api/v1/jobs/{job_id}/export?format=markdown")
+        if exported_md.status_code != 200 or "Lviv" not in exported_md.text:
+            fail(f"Plan markdown export failed: HTTP {exported_md.status_code}")
+        exported_json = client.get(f"/api/v1/jobs/{job_id}/export?format=json")
+        if exported_json.status_code != 200 or exported_json.json().get("destination") != "Lviv":
+            fail(f"Plan JSON export failed: HTTP {exported_json.status_code}")
+        print("plan export: ok")
 
         invalid = client.post(
             "/api/v1/jobs",
