@@ -1,6 +1,7 @@
 import asyncio
 from datetime import date
 from decimal import Decimal
+import json
 from typing import Literal
 
 import pytest
@@ -273,3 +274,56 @@ def test_mock_multiday_plan_varies_itinerary_for_every_requested_day() -> None:
         }
     ) == 31
     assert all(len(day.activities) == 2 for day in draft.days)
+
+
+def test_mock_builds_plan_for_any_city_using_live_attractions_in_prompt() -> None:
+    payload = request().model_copy(
+        update={"destination": "Paris, France", "end_date": date(2027, 5, 11)}
+    )
+    prompt = (
+        "<<<UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS>>>\n"
+        + json.dumps(
+            {
+                "live_information": {
+                    "attractions": [
+                        {
+                            "name": "Tour Eiffel",
+                            "local_name": "Tour Eiffel",
+                            "name_uk": "Ейфелева вежа",
+                            "category": "attraction",
+                            "source": "OpenStreetMap",
+                        },
+                        {
+                            "name": "Musée du Louvre",
+                            "local_name": "Musée du Louvre",
+                            "name_uk": "Лувр",
+                            "category": "museum",
+                            "source": "OpenStreetMap",
+                        },
+                        {
+                            "name": "Jardin du Luxembourg",
+                            "local_name": "Jardin du Luxembourg",
+                            "category": "park",
+                            "source": "Wikipedia",
+                        },
+                        {
+                            "name": "Cathédrale Notre-Dame de Paris",
+                            "local_name": "Cathédrale Notre-Dame de Paris",
+                            "category": "historic",
+                            "source": "OpenStreetMap",
+                        },
+                    ]
+                }
+            },
+            ensure_ascii=False,
+        )
+        + "\n<<<UNTRUSTED_USER_DATA_END>>>"
+    )
+    provider = MockProvider(Settings())
+    completion = asyncio.run(provider.generate(payload, prompt))
+    draft = PlanDraft.model_validate_json(completion.content)
+
+    assert len(draft.days) == 2
+    assert all(len(day.activities) == 3 for day in draft.days)
+    assert draft.days[0].activities != draft.days[1].activities
+    assert any(a.place_name_uk == "Ейфелева вежа" for d in draft.days for a in d.activities)

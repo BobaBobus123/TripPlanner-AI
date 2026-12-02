@@ -778,7 +778,8 @@
             "default": "OpenStreetMap",
             "enum": [
               "OpenStreetMap",
-              "Offline guide"
+              "Offline guide",
+              "Wikipedia"
             ],
             "title": "Source",
             "type": "string"

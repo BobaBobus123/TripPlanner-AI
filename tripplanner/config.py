@@ -69,7 +69,7 @@ class Settings(BaseSettings):
         ),
     )
     openai_compat_model: str = Field(
-        default="meta/llama-3.1-8b-instruct",
+        default="nvidia/nemotron-3.5-bolt-e4b",
         validation_alias=AliasChoices("LLM_MODEL", "OPENAI_COMPAT_MODEL"),
     )
     openai_compat_free_tier: bool = False

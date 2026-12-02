@@ -284,7 +284,7 @@ class LivePlace(StrictModel):
     address: str | None = Field(default=None, max_length=180)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    source: Literal["OpenStreetMap", "Offline guide"] = "OpenStreetMap"
+    source: Literal["OpenStreetMap", "Offline guide", "Wikipedia"] = "OpenStreetMap"
 
 
 class LiveTravelInfo(StrictModel):

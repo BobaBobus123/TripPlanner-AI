@@ -171,8 +171,12 @@ class PlanOrchestrator:
             except TripPlannerError as exc:
                 if exc.code != ErrorCode.INVALID_OUTPUT:
                     raise
+                expected_dates_csv = ", ".join(
+                    (request.start_date + timedelta(days=offset)).isoformat()
+                    for offset in range((request.end_date - request.start_date).days + 1)
+                )
                 feedback = (
-                    "domain_validation_failed: return all requested dates in order; "
+                    f"domain_validation_failed: return one day for EVERY requested date in exact ascending order ({expected_dates_csv}); "
                     "use exactly 3 activities per day for trips up to 7 days and "
                     "exactly 2 for longer trips; include each required "
                     "missing_data label exactly once; set daily_budget_limit and "
@@ -260,7 +264,22 @@ class PlanOrchestrator:
                 "generating",
                 "Локальна модель не підготувала коректний план; створюємо резервний маршрут.",
             )
-        completion = await self._fallback_provider.generate(request, "")
+        fallback_prompt = (
+            json.dumps(
+                {
+                    "live_information": {
+                        "attractions": [
+                            place.model_dump(mode="json", exclude_none=True)
+                            for place in live_info.attractions
+                        ]
+                    }
+                },
+                ensure_ascii=False,
+            )
+            if live_info and live_info.attractions
+            else ""
+        )
+        completion = await self._fallback_provider.generate(request, fallback_prompt)
         draft = PlanDraft.model_validate_json(completion.content)
         reconcile_verified_missing_data(draft, request, live_info)
         validate_plan_draft(draft, request, live_info)

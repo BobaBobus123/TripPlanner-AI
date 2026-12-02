@@ -77,12 +77,13 @@ class OpenAICompatProvider:
         try:
             body = response.json()
             choices = body["choices"]
-            content = choices[0]["message"]["content"]
+            raw_content = choices[0]["message"]["content"]
             usage = body.get("usage", {})
             input_tokens = self._nonnegative_int(usage.get("prompt_tokens"))
             output_tokens = self._nonnegative_int(usage.get("completion_tokens"))
-            if not isinstance(content, str) or not content:
+            if not isinstance(raw_content, str) or not raw_content.strip():
                 raise ValueError("Missing completion content")
+            content = self._clean_json_content(raw_content)
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ProviderFailure(ErrorCode.INVALID_OUTPUT) from exc
 
@@ -94,6 +95,15 @@ class OpenAICompatProvider:
             source=self._source,
             latency_ms=(perf_counter() - started) * 1000,
         )
+
+    @staticmethod
+    def _clean_json_content(content: str) -> str:
+        stripped = content.strip()
+        if stripped.startswith("```"):
+            lines = stripped.splitlines()
+            if len(lines) >= 3 and lines[-1].strip().startswith("```"):
+                return "\n".join(lines[1:-1]).strip()
+        return stripped
 
     def _response_format(self, request: PlanRequest) -> dict[str, object]:
         del request
