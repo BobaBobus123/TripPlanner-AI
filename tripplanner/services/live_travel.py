@@ -945,9 +945,23 @@ class LiveTravelService:
             tags = element.get("tags")
             if not isinstance(tags, dict):
                 continue
-            name = tags.get("name:uk") or tags.get("name") or tags.get("int_name")
-            if not isinstance(name, str) or not name.strip():
+            raw_local = (
+                tags.get("name")
+                or tags.get("int_name")
+                or tags.get("name:en")
+                or tags.get("name:uk")
+            )
+            if not isinstance(raw_local, str) or not raw_local.strip():
                 continue
+            local_name = raw_local.strip()[:140]
+            raw_uk = tags.get("name:uk")
+            name_uk = (
+                raw_uk.strip()[:140]
+                if isinstance(raw_uk, str)
+                and raw_uk.strip()
+                and raw_uk.strip().casefold() != local_name.casefold()
+                else None
+            )
             address_parts = [
                 value.strip()
                 for key in ("addr:street", "addr:housenumber", "addr:city")
@@ -964,7 +978,9 @@ class LiveTravelService:
             )
             try:
                 place = LivePlace(
-                    name=name.strip()[:140],
+                    name=local_name,
+                    local_name=local_name,
+                    name_uk=name_uk,
                     category=category[:60],
                     address=address[:180] if address else None,
                     latitude=self._element_latitude(element),

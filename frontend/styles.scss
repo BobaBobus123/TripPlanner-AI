@@ -1353,7 +1353,7 @@ body[data-page="detail"] .detail-heading {
   .topbar-actions { flex-wrap: wrap; justify-content: space-between; }
   .account-actions { min-width: 0; gap: 6px; }
   .account-email { max-width: clamp(44px, 22vw, 85px); font-size: .74rem; }
-  .plan-facts, .currency-controls { grid-template-columns: minmax(0, 1fr); }
+  .plan-facts { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Focus, Selection, Helpers */
@@ -1377,8 +1377,6 @@ $focus-offset: 3px;
 .theme-toggle { flex: 0 0 auto; }
 .theme-toggle span:first-child { font-size: 1.05rem; line-height: 1; }
 .date-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
-.currency-controls { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(100px, 0.85fr); gap: 8px; }
-.currency-controls select { min-width: 0; padding-inline: 9px; font-size: 0.82rem; }
 .date-shortcuts .choice-chip { min-height: 32px; padding: 0 10px; font-size: 0.74rem; }
 .date-shortcuts .choice-chip[aria-pressed="true"] { border-color: #7eb697; background: var(--green-soft); color: var(--green-dark); }
 .field-counter { justify-self: end; margin: 0; color: var(--muted); font-size: 0.74rem; }
@@ -1915,4 +1913,26 @@ $focus-offset: 3px;
 
 :root[data-theme="dark"] .plan-map-canvas {
   border-color: var(--line);
+}
+
+.activity-place-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.activity-place-translation {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font-size: .78rem;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .activity-place-translation {
+  background: rgb(16 185 129 / 16%);
+  color: #6ee7b7;
 }

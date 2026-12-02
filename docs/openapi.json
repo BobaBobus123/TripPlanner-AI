@@ -390,6 +390,18 @@
             "title": "Place Name",
             "type": "string"
           },
+          "place_name_uk": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Name Uk"
+          },
           "time_block": {
             "enum": [
               "morning",
@@ -719,6 +731,18 @@
             ],
             "title": "Latitude"
           },
+          "local_name": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Name"
+          },
           "longitude": {
             "anyOf": [
               {
@@ -737,6 +761,18 @@
             "minLength": 2,
             "title": "Name",
             "type": "string"
+          },
+          "name_uk": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Uk"
           },
           "source": {
             "default": "OpenStreetMap",

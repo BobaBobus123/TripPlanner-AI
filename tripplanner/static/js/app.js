@@ -34,7 +34,6 @@
         travel_style: document.querySelector("#travel-style"),
         accommodation_type: document.querySelector("#accommodation-type")
       };
-      const currencyPreset = document.querySelector("#currency-preset");
       const budgetSummary = document.querySelector("#budget-summary");
       const dateHelp = document.querySelector("#date-help");
       const previewDestination = document.querySelector("#preview-destination");
@@ -299,7 +298,6 @@
           field.dispatchEvent(new Event("input", {bubbles: true}));
           field.dispatchEvent(new Event("change", {bubbles: true}));
         }
-        currencyPreset.value = preset.currency;
         updateDateRange();
         updateBudgetSummary();
         updatePreferenceCounters();
@@ -387,27 +385,11 @@
         });
       });
 
-      function syncCurrencyPreset() {
-        const code = fields.currency.value.trim().toUpperCase();
-        currencyPreset.value = Array.from(currencyPreset.options)
-          .some((option) => option.value === code) ? code : "";
-      }
-
-      currencyPreset.addEventListener("change", () => {
-        if (!currencyPreset.value) return;
-        fields.currency.value = currencyPreset.value;
-        fields.currency.dispatchEvent(new Event("input", {bubbles: true}));
-      });
-
       fields.start_date.addEventListener("change", updateDateRange);
       fields.end_date.addEventListener("change", updateDateRange);
       fields.budget.addEventListener("input", updateBudgetSummary);
       fields.traveler_count.addEventListener("input", updateBudgetSummary);
-      fields.currency.addEventListener("input", () => {
-        syncCurrencyPreset();
-        updateBudgetSummary();
-      });
-      syncCurrencyPreset();
+      fields.currency.addEventListener("change", updateBudgetSummary);
       updateBudgetSummary();
 
       function attachLocationSearch(field, options, status, label) {
@@ -1595,7 +1577,6 @@
           syncPreferenceButtons("constraints");
           syncVisualSelectCards("travel-style");
           syncVisualSelectCards("accommodation-type");
-          syncCurrencyPreset();
           updatePreferenceCounters();
           rememberStatus.textContent = "Збережені налаштування відновлено. Перевірте дати перед створенням плану.";
         } catch {
@@ -1828,8 +1809,37 @@
         return typeof activity === "string" ? activity : activity.place_name;
       }
 
-      function directionsUrl(day, destination) {
-        const places = day.activities.map(placeName).filter(Boolean);
+      function buildPlaceLookup(liveInfo) {
+        const lookup = new Map();
+        for (const place of [...(liveInfo?.attractions || []), ...(liveInfo?.accommodations || [])]) {
+          if (place?.name) lookup.set(place.name.toLocaleLowerCase("uk-UA"), place);
+          if (place?.local_name) lookup.set(place.local_name.toLocaleLowerCase("uk-UA"), place);
+        }
+        return lookup;
+      }
+
+      function resolvePlaceNames(activity, placesByName) {
+        const raw = placeName(activity) || "";
+        const matched = placesByName?.get(raw.toLocaleLowerCase("uk-UA"));
+        const searchName = matched?.local_name || raw;
+        const rawUk = (typeof activity !== "string" && activity.place_name_uk)
+          ? activity.place_name_uk.trim()
+          : (matched?.name_uk || (matched?.local_name && matched.name !== matched.local_name ? matched.name : ""));
+        const translationUk = (
+          rawUk && rawUk.toLocaleLowerCase("uk-UA") !== searchName.toLocaleLowerCase("uk-UA")
+        ) ? rawUk : "";
+        return {searchName, translationUk};
+      }
+
+      function formatPlaceLabel(activity, placesByName) {
+        const {searchName, translationUk} = resolvePlaceNames(activity, placesByName);
+        return translationUk ? `${searchName} (${translationUk})` : searchName;
+      }
+
+      function directionsUrl(day, destination, placesByName) {
+        const places = day.activities
+          .map((activity) => resolvePlaceNames(activity, placesByName).searchName)
+          .filter(Boolean);
         const url = new URL("https://www.google.com/maps/dir/");
         url.searchParams.set("api", "1");
         url.searchParams.set("origin", `${places[0]}, ${destination}`);
@@ -1928,6 +1938,7 @@
         priceNote.className = "plan-disclaimer";
         priceNote.textContent = "Точні ціни та години роботи перевіряйте перед візитом.";
         target.append(priceNote);
+        const placesByName = buildPlaceLookup(plan.live_info);
         const actions = document.createElement("div");
         actions.className = "plan-actions";
         const editButton = document.createElement("button");
@@ -2022,7 +2033,7 @@
                 ? [`Ліміт дня: ${formatAmount(Number(day.daily_budget_limit))} ${plan.currency} (частка бюджету, не прогноз витрат)`]
                 : []),
               ...day.activities.flatMap((activity) => [
-                `- ${timeLabels[activity.time_block] || "Час не задано"} · ${placeName(activity)}`,
+                `- ${timeLabels[activity.time_block] || "Час не задано"} · ${formatPlaceLabel(activity, placesByName)}`,
                 ...(typeof activity === "string"
                   ? [`  ${activity}`]
                   : [
@@ -2064,7 +2075,9 @@
             `Бюджет: ${formatAmount(Number(plan.budget))} ${plan.currency}`,
             "",
             ...plan.days.map((day, idx) => {
-              const stops = day.activities.map(placeName).join(" → ");
+              const stops = day.activities
+                .map((activity) => formatPlaceLabel(activity, placesByName))
+                .join(" → ");
               return `День ${idx + 1} (${day.date}): ${stops}`;
             })
           ];
@@ -2144,14 +2157,22 @@
             const list = document.createElement("ul");
             for (const place of places) {
               const item = document.createElement("li");
+              const searchName = place.local_name || place.name;
+              const ukName = place.name_uk || (place.local_name && place.name !== place.local_name ? place.name : "");
               const link = document.createElement("a");
               link.href = `https://www.openstreetmap.org/search?query=${encodeURIComponent(
-                `${place.name} ${plan.destination}`
+                `${searchName} ${plan.destination}`
               )}`;
               link.target = "_blank";
               link.rel = "noopener noreferrer";
-              link.textContent = place.name;
+              link.textContent = searchName;
               item.append(link);
+              if (ukName && ukName.toLocaleLowerCase("uk-UA") !== searchName.toLocaleLowerCase("uk-UA")) {
+                const ukSpan = document.createElement("span");
+                ukSpan.className = "activity-place-translation";
+                ukSpan.textContent = ukName;
+                item.append(document.createTextNode(" "), ukSpan);
+              }
               if (place.address) item.append(document.createTextNode(` · ${place.address}`));
               list.append(item);
             }
@@ -2260,11 +2281,14 @@
           target.append(holidayNotice);
         }
 
-        const coordsByPlace = new Map(
-          (plan.live_info?.attractions || [])
-            .filter((p) => typeof p.latitude === "number" && typeof p.longitude === "number")
-            .map((p) => [p.name.toLocaleLowerCase("uk-UA"), [p.latitude, p.longitude, p.name]])
-        );
+        const coordsByPlace = new Map();
+        for (const p of plan.live_info?.attractions || []) {
+          if (typeof p.latitude !== "number" || typeof p.longitude !== "number") continue;
+          const label = formatPlaceLabel({place_name: p.local_name || p.name, place_name_uk: p.name_uk}, placesByName);
+          const entry = [p.latitude, p.longitude, label];
+          if (p.name) coordsByPlace.set(p.name.toLocaleLowerCase("uk-UA"), entry);
+          if (p.local_name) coordsByPlace.set(p.local_name.toLocaleLowerCase("uk-UA"), entry);
+        }
         let interactiveMapSection = null;
         let updateMapForDay = () => {};
         const hasDestinationCoords =
@@ -2291,9 +2315,10 @@
             ? [plan.live_info.latitude, plan.live_info.longitude]
             : Array.from(coordsByPlace.values())[0].slice(0, 2);
           const leafletMap = window.L.map(mapCanvas, {scrollWheelZoom: false}).setView(center, 13);
-          window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            attribution: "© OpenStreetMap contributors",
-            maxZoom: 18
+          window.L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+            attribution: "© OpenStreetMap contributors · © CARTO",
+            subdomains: "abcd",
+            maxZoom: 19
           }).addTo(leafletMap);
           const mapLayer = window.L.layerGroup().addTo(leafletMap);
 
@@ -2445,7 +2470,7 @@
           }
           const routeLink = document.createElement("a");
           routeLink.className = "day-route-link";
-          routeLink.href = directionsUrl(day, plan.destination);
+          routeLink.href = directionsUrl(day, plan.destination, placesByName);
           routeLink.target = "_blank";
           routeLink.rel = "noopener noreferrer";
           routeLink.textContent = "Побудувати піший маршрут ↗";
@@ -2507,16 +2532,26 @@
             visitedText.textContent = "Відвідано";
             visitedLabel.append(visitedCheckbox, visitedText);
             itemHeader.append(metadata, visitedLabel);
+            const {searchName, translationUk} = resolvePlaceNames(activity, placesByName);
+            const placeHeading = document.createElement("div");
+            placeHeading.className = "activity-place-heading";
             const place = document.createElement("strong");
-            place.textContent = placeName(activity);
+            place.textContent = searchName;
+            placeHeading.append(place);
+            if (translationUk) {
+              const translation = document.createElement("span");
+              translation.className = "activity-place-translation";
+              translation.textContent = translationUk;
+              placeHeading.append(translation);
+            }
             const map = document.createElement("a");
             map.href = `https://www.openstreetmap.org/search?query=${encodeURIComponent(
-              `${placeName(activity)} ${plan.destination}`
+              `${searchName} ${plan.destination}`
             )}`;
             map.target = "_blank";
             map.rel = "noopener noreferrer";
             map.textContent = "Знайти на мапі ↗";
-            item.append(itemHeader, place);
+            item.append(itemHeader, placeHeading);
             if (typeof activity !== "string") {
               const action = document.createElement("p");
               action.textContent = activity.action;
@@ -2702,9 +2737,13 @@
               ).map((row) => {
                 const legacyField = row.querySelector('[data-field="legacy"]');
                 if (legacyField) return legacyField.value.trim();
+                const enteredPlace = row.querySelector('[data-field="place_name"]').value.trim();
+                const originalPlace = row.dataset.originalPlaceName || "";
+                const preservedUk = row.dataset.placeNameUk || "";
                 return {
                   time_block: row.querySelector('[data-field="time_block"]').value || "flexible",
-                  place_name: row.querySelector('[data-field="place_name"]').value.trim(),
+                  place_name: enteredPlace,
+                  place_name_uk: enteredPlace === originalPlace && preservedUk ? preservedUk : null,
                   action: row.querySelector('[data-field="action"]').value.trim(),
                   why_it_fits: row.querySelector('[data-field="why_it_fits"]').value.trim(),
                   logistics: row.querySelector('[data-field="logistics"]').value.trim()
@@ -2807,6 +2846,8 @@
         placeInput.maxLength = 140;
         placeInput.required = true;
         placeInput.value = activity.place_name;
+        row.dataset.originalPlaceName = activity.place_name || "";
+        if (activity.place_name_uk) row.dataset.placeNameUk = activity.place_name_uk;
         placeLabel.htmlFor = placeInput.id;
         placeLabel.textContent = `${activityIndex + 1}. Місце (з довідкового списку)`;
         row.append(placeLabel, placeInput);

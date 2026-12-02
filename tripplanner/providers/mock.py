@@ -110,6 +110,7 @@ class MockProvider:
                 activities.append(
                     ItineraryActivity(
                         place_name=place.name,
+                        place_name_uk=place.name_uk,
                         time_block=time_blocks[activity_index],
                         action=action,
                         why_it_fits=self._why_it_fits(

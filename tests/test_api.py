@@ -149,7 +149,9 @@ def test_page_serves_dashboard_without_provider_controls() -> None:
     assert trips_page.status_code == 200
     assert 'id="history-list"' in trips_page.text
     assert new_trip_page.status_code == 200
-    assert 'id="currency-preset"' in new_trip_page.text
+    assert 'id="currency"' in new_trip_page.text
+    assert "ISO-код" not in new_trip_page.text
+    assert "Власний код" not in new_trip_page.text
     assert 'id="fill-example"' in new_trip_page.text
     assert 'data-trip-length-days="7"' in new_trip_page.text
     assert 'id="remember-settings"' in new_trip_page.text
@@ -991,6 +993,8 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "Календар (.ics)" in app_script
     assert "Для месенджера" in app_script
     assert "leaflet" in page.text.lower()
+    assert "activity-place-translation" in app_script
+    assert "resolvePlaceNames" in app_script
     assert 'data-preference-field="interests"' in new_trip_markup
     assert 'id="google-maps-info"' in detail_markup
     assert "X-Owner-ID" not in page.text
