@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict
 
 class ErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
-    DEMO_ACCESS_REQUIRED = "demo_access_required"
     UNAUTHORIZED = "unauthorized"
     EMAIL_NOT_VERIFIED = "email_not_verified"
     INVALID_VERIFICATION_TOKEN = "invalid_verification_token"
@@ -31,11 +30,6 @@ class ErrorCode(StrEnum):
 
 ERROR_CATALOG: dict[ErrorCode, tuple[int, str, bool]] = {
     ErrorCode.INVALID_REQUEST: (422, "Не вдалося перевірити дані запиту.", False),
-    ErrorCode.DEMO_ACCESS_REQUIRED: (
-        403,
-        "Для доступу до демонстраційного сервісу введіть наданий токен.",
-        False,
-    ),
     ErrorCode.UNAUTHORIZED: (401, "Потрібно увійти або повторно авторизуватися.", False),
     ErrorCode.EMAIL_NOT_VERIFIED: (
         403,

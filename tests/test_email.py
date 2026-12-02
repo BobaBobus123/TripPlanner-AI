@@ -218,19 +218,21 @@ def test_production_requires_postgres_and_smtp_uses_https() -> None:
         )
 
 
-def test_production_requires_demo_token_and_https_public_url() -> None:
+def test_production_requires_https_public_url_and_postgres() -> None:
     production = {
         "_env_file": None,
         "app_env": "production",
         "storage_backend": "postgres",
         "database_url": "postgresql://user:password@localhost/tripplanner",
-        "public_base_url": "https://tripplanner.example.com",
+        "public_base_url": "http://tripplanner.example.com",
         "provider": "mock",
     }
-    with pytest.raises(ValidationError, match="DEMO_TOKEN"):
+    with pytest.raises(ValidationError, match="HTTPS"):
         Settings(**production)
 
-    ready = Settings(**production, demo_token="a-long-random-demo-token-value-123456")
+    ready = Settings(
+        **{**production, "public_base_url": "https://tripplanner.example.com"}
+    )
     assert ready.app_env == "production"
 
 

@@ -516,26 +516,10 @@
         if (!authForm.reportValidity()) return;
         const email = document.querySelector("#login-email").value.trim();
         const password = document.querySelector("#login-password").value;
-        const demoToken = document.querySelector("#demo-token").value.trim();
         const buttons = authForm.querySelectorAll("button");
         buttons.forEach((button) => { button.disabled = true; });
         showAuthMessage("Входимо…");
         try {
-          const accessResponse = await fetch("/api/v1/demo/access", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            credentials: "same-origin",
-            body: JSON.stringify({token: demoToken})
-          });
-          if (!accessResponse.ok) {
-            const accessBody = await accessResponse.json();
-            showAuthMessage(
-              accessBody.error?.message || "Не вдалося підтвердити доступ до демонстрації.",
-              true
-            );
-            return;
-          }
-          document.querySelector("#demo-token").value = "";
           const response = await fetch("/api/v1/auth/login", {
             method: "POST",
             headers: {"Content-Type": "application/json"},

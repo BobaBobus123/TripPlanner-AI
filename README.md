@@ -23,17 +23,16 @@
 
 ## Render: адреса, вхід і запуск
 
-Публічна адреса Render: [https://tripplanner-ai-8f3n.onrender.com](https://tripplanner-ai-8f3n.onrender.com). Головна сторінка, `/login`, `/register`, `/assets/*` і `/health` відкриті. Для API потрібні обліковий запис і токен доступу: попросіть власника сервісу надати `DEMO_TOKEN` приватно, введіть його на формі входу, а потім увійдіть або створіть акаунт. Токен зберігається браузером у захищеному HttpOnly cookie; `/health` його не потребує. Не публікуйте токен у README, скриншотах або Git.
+Публічна адреса Render: [https://tripplanner-ai-8f3n.onrender.com](https://tripplanner-ai-8f3n.onrender.com). Головна сторінка, `/login`, `/register`, `/assets/*` і `/health` відкриті. Для роботи з API увійдіть або створіть обліковий запис; сесія зберігається браузером у захищеному HttpOnly cookie (`/health` його не потребує).
 
-Render запускає рівно один вебпроцес без `--reload` за командою з [Procfile](Procfile), слухаючи `0.0.0.0:$PORT`. Production потребує зовнішній PostgreSQL (наприклад, Neon); увімкніть `RUN_WORKER_IN_WEB=true`, щоб цей єдиний процес обробляв чергу. Вставте `DATABASE_URL`, `DEMO_TOKEN` і `LLM_API_KEY` лише у Render → **Environment**. Не передавайте ключ у браузер і не додавайте його до Git.
+Render запускає рівно один вебпроцес без `--reload` за командою з [Procfile](Procfile), слухаючи `0.0.0.0:$PORT`. Production потребує зовнішній PostgreSQL (наприклад, Neon); увімкніть `RUN_WORKER_IN_WEB=true`, щоб цей єдиний процес обробляв чергу. Вставте `DATABASE_URL` і `LLM_API_KEY` лише у Render → **Environment**. Не передавайте ключ у браузер і не додавайте його до Git.
 
 ### Налаштування Render
 
 1. Створіть PostgreSQL у Neon або сумісному сервісі та збережіть connection string як секрет.
 2. У Render створіть **Web Service** з цього репозиторію, Python runtime 3.11, Build Command `pip install -r requirements.txt`, Start Command `uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT --no-access-log`, Health Check Path `/health/ready`. Render встановить `PORT`; один екземпляр Web Service використовує SQLite тільки локально, а в production обов’язковий PostgreSQL.
 3. Додайте production змінні з таблиці нижче. Для хмарної генерації виберіть `LLM_PROVIDER=openai_compat`, NVIDIA NIM endpoint або інший OpenAI-сумісний endpoint та окремий `LLM_API_KEY`. Встановіть `OPENAI_COMPAT_FREE_TIER=true` лише якщо саме ваш акаунт/модель справді мають безкоштовний тариф; для платного тарифу встановіть `false` і введіть актуальні ціни токенів. Smoke-тест примусово перемикає свій тимчасовий акаунт на `mock`, не витрачаючи хмарні токени.
-4. Згенеруйте довгий випадковий токен локально командою `python -c "import secrets; print(secrets.token_urlsafe(32))"` і вставте результат як `DEMO_TOKEN`. Не надсилайте токен разом зі скриншотами чи логами.
-5. Натисніть **Create Web Service**. Після старту перевірте `/health`, `/health/ready`, увійдіть, створіть план та перегляньте Render **Logs**. Деталі ефемерного диска, sleep, перерваних завдань, оновлення й відкату — у [docs/deployment.md](docs/deployment.md).
+4. Натисніть **Create Web Service**. Після старту перевірте `/health`, `/health/ready`, увійдіть, створіть план та перегляньте Render **Logs**. Деталі ефемерного диска, sleep, перерваних завдань, оновлення й відкату — у [docs/deployment.md](docs/deployment.md).
 
 Безкоштовний Render має ефемерну файлову систему: сервіс може заснути після простою, а локальні файли, зокрема JSONL-логи, зникають після перезапуску або нового deploy. Production використовує PostgreSQL, тому облікові записи, задачі, квоти й бюджет зберігаються там; зависла задача після завершення lease стає `interrupted`, а не запускається повторно. Без зовнішньої БД локальні дані та квоти не переживають втрату інстансу. Після повернення зі сну перший запит може бути повільним.
 
@@ -46,7 +45,6 @@ Render запускає рівно один вебпроцес без `--reload`
 | `APP_ENV` | `development`, `test` або **`production`** |
 | `HOST`, `PORT` | Хост і порт запуску; production **`0.0.0.0`** та Render `$PORT` |
 | `CORS_ALLOWED_ORIGINS` | Список точних origin через кому; порожнє значення для same-origin UI, `*` заборонений |
-| `DEMO_TOKEN` | **Обов’язковий у production**, випадковий секрет від 32 символів |
 | `PUBLIC_BASE_URL` | Публічна HTTPS-адреса застосунку, наприклад `https://<сервіс>.onrender.com` |
 | `STORAGE_BACKEND` | **`postgres` у production**; локально `sqlite` або `memory` |
 | `DATABASE_URL` | **PostgreSQL connection string**; Render secret |
@@ -88,11 +86,10 @@ Render запускає рівно один вебпроцес без `--reload`
 ```powershell
 python -m pytest -q
 python eval\run.py --k 3
-$env:DEMO_TOKEN = "<той самий токен, що в Render>"
 python scripts\smoke.py https://<сервіс>.onrender.com
 ```
 
-Smoke перевіряє `/health`, `/health/ready`, відмову без токена, тестовий вхід, створення та polling одного mock-плану, експорт Markdown/JSON і контрольований `422`. При успіху тестовий план і тимчасовий акаунт видаляються; якщо процес перервано до очищення, залишкові тестові дані потрібно видалити з БД.
+Smoke перевіряє `/health`, `/health/ready`, відмову без авторизованої сесії, тестовий вхід, створення та polling одного mock-плану, експорт Markdown/JSON і контрольований `422`. При успіху тестовий план і тимчасовий акаунт видаляються; якщо процес перервано до очищення, залишкові тестові дані потрібно видалити з БД.
 
 ### Чистий запуск, commit і push
 

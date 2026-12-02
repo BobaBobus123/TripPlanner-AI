@@ -50,7 +50,6 @@ python -m pytest tests\test_openapi_contract.py -q
 Для Render запускайте окрему зовнішню smoke-перевірку після успішного deploy:
 
 ```powershell
-$env:DEMO_TOKEN = "<токен із Render Environment>"
 python scripts\smoke.py https://<ім’я-сервісу>.onrender.com
 ```
 

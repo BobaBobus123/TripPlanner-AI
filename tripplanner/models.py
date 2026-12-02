@@ -54,10 +54,6 @@ class LoginRequest(StrictModel):
         return normalized
 
 
-class DemoAccessRequest(StrictModel):
-    token: str = Field(default="", max_length=512)
-
-
 class ResendVerificationRequest(StrictModel):
     email: str = Field(min_length=3, max_length=254)
 

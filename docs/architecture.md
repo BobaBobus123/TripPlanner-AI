@@ -41,7 +41,6 @@ flowchart LR
 ```mermaid
 flowchart TB
     Browser[Браузер: український інтерфейс] -->|JSON, Cookie, CSRF| API[FastAPI]
-    Browser -->|DEMO_TOKEN → HttpOnly demo cookie| API
     Browser -->|SSE / Last-Event-ID| API
     API --> Auth[AuthService / Argon2]
     API --> Store[TripPlannerStore]
@@ -60,7 +59,7 @@ flowchart TB
     Settings --> Worker
 ```
 
-Контролер не імпортує SDK провайдера й не довіряє `X-Owner-ID`. Сховище зберігає лише хеші сесійного bearer-токена; запити власника обмежуються перевіреним `user_id`. У production API-дані додатково закриті `DEMO_TOKEN`: вебформа обмінює його на HttpOnly cookie, а CLI може передати `X-Demo-Token`; порівняння секрету виконується через `secrets.compare_digest`. Health, login/register UI та статика відкриті. CSRF-токен повертається тільки після входу або через same-origin endpoint `/auth/me` і потрібен для всіх автентифікованих змінювальних запитів.
+Контролер не імпортує SDK провайдера й не довіряє `X-Owner-ID`. Сховище зберігає лише хеші сесійного bearer-токена; запити власника обмежуються перевіреним `user_id`. Health, login/register UI та статика відкриті; для роботи з приватними даними потрібен вхід до акаунта. CSRF-токен повертається тільки після входу або через same-origin endpoint `/auth/me` і потрібен для всіх автентифікованих змінювальних запитів.
 
 `TripPlanningService` ізолює прикладні сценарії створення задачі, quota/idempotency, owner-scoped читання, редагування з optimistic concurrency, ревізії, скасування, створення окремого варіанта з початкового запиту та видалення лише термінальних задач. FastAPI-контролер відповідає за HTTP-заголовки, статуси, error envelope, залежності авторизації й SSE; транзакції та збереження залишаються за `TripPlannerStore`.
 
