@@ -84,7 +84,14 @@ class PlanOrchestrator:
             asyncio.get_running_loop().time() + self._overall_deadline_seconds
         )
         live_info = await self._live_travel_service.collect(request)
-        live_info_data = live_info.model_dump(mode="json") if live_info else None
+        live_info_data = (
+            live_info.model_dump(
+                mode="json",
+                exclude={"city_summary", "country_info", "walking_estimate"},
+            )
+            if live_info
+            else None
+        )
         context = self._context_builder.build(request, live_info_data)
         cache_key = (
             self._cache_key(owner_id, context.context_hash)

@@ -916,11 +916,11 @@ def create_app(
 
     @app.get(
         "/api/v1/jobs/{job_id}/export",
-        summary="Експортувати план у JSON або Markdown",
+        summary="Експортувати план у JSON, Markdown або iCalendar",
     )
     async def export_job_plan(
         job_id: UUID,
-        format: str = Query(default="markdown", pattern="^(markdown|json)$"),
+        format: str = Query(default="markdown", pattern="^(markdown|json|ics)$"),
         user: dict[str, Any] = Depends(require_user),
     ) -> Response:
         job = await trip_planning_service.get_job_with_plan(str(job_id), user["id"])
@@ -933,6 +933,10 @@ def create_app(
             )
             filename = f"trip-plan-{job_id}.json"
             media_type = "application/json"
+        elif format == "ics":
+            content = render_plan_ics(plan)
+            filename = f"trip-plan-{job_id}.ics"
+            media_type = "text/calendar; charset=utf-8"
         else:
             content = render_plan_markdown(plan)
             filename = f"trip-plan-{job_id}.md"
@@ -1125,6 +1129,62 @@ def render_plan_markdown(plan: PlanResponse) -> str:
                 ]
             )
     return "\n".join(lines) + "\n"
+
+
+def render_plan_ics(plan: PlanResponse) -> str:
+    from datetime import timedelta
+
+    def ics_escape(value: str) -> str:
+        cleaned = " ".join(value.split())
+        return (
+            cleaned.replace("\\", "\\\\")
+            .replace(";", "\\;")
+            .replace(",", "\\,")
+        )
+
+    time_blocks = {
+        "morning": "Ранок",
+        "midday": "Середина дня",
+        "afternoon": "Після обіду",
+        "evening": "Вечір",
+        "flexible": "Час не задано",
+    }
+    stamp = plan.created_at.strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//TripPlanner AI//Itinerary//UK",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+    ]
+    for index, day in enumerate(plan.days, start=1):
+        start_str = day.date.strftime("%Y%m%d")
+        end_str = (day.date + timedelta(days=1)).strftime("%Y%m%d")
+        activity_lines = []
+        for activity in day.activities:
+            if isinstance(activity, ItineraryActivity):
+                activity_lines.append(
+                    f"{time_blocks[activity.time_block]} · {activity.place_name}: "
+                    f"{activity.action} ({activity.logistics})"
+                )
+            else:
+                activity_lines.append(str(activity))
+        description = "\\n".join(ics_escape(item) for item in activity_lines)
+        lines.extend(
+            [
+                "BEGIN:VEVENT",
+                f"UID:{ics_escape(plan.id)}-day-{index}@tripplanner.local",
+                f"DTSTAMP:{stamp}",
+                f"DTSTART;VALUE=DATE:{start_str}",
+                f"DTEND;VALUE=DATE:{end_str}",
+                f"SUMMARY:{ics_escape(f'{plan.destination} — День {index}')}",
+                f"LOCATION:{ics_escape(plan.destination)}",
+                f"DESCRIPTION:{description}",
+                "END:VEVENT",
+            ]
+        )
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"
 
 
 app = create_app()

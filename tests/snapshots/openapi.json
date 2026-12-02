@@ -1,6 +1,53 @@
 {
   "components": {
     "schemas": {
+      "CitySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "extract": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Extract",
+            "type": "string"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "page_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Url"
+          },
+          "title": {
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "extract"
+        ],
+        "title": "CitySummary",
+        "type": "object"
+      },
       "ClimateSummary": {
         "additionalProperties": false,
         "properties": {
@@ -51,6 +98,68 @@
         "title": "ClimateSummary",
         "type": "object"
       },
+      "CountryGuide": {
+        "additionalProperties": false,
+        "properties": {
+          "calling_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calling Code"
+          },
+          "driving_side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driving Side"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Languages",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "timezones": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Timezones",
+            "type": "array"
+          }
+        },
+        "title": "CountryGuide",
+        "type": "object"
+      },
       "CurrencyConversion": {
         "additionalProperties": false,
         "properties": {
@@ -76,6 +185,7 @@
             "default": "Frankfurter",
             "enum": [
               "Frankfurter",
+              "NBU",
               "identity"
             ],
             "title": "Source",
@@ -672,6 +782,16 @@
               }
             ]
           },
+          "city_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "climate_summary": {
             "anyOf": [
               {
@@ -693,6 +813,23 @@
               }
             ],
             "title": "Country Code"
+          },
+          "country_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountryGuide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/PublicHoliday"
+            },
+            "title": "Holidays",
+            "type": "array"
           },
           "latitude": {
             "anyOf": [
@@ -738,6 +875,16 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "walking_estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WalkingEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "weather": {
             "items": {
@@ -1148,6 +1295,35 @@
         "title": "ProviderModeRequest",
         "type": "object"
       },
+      "PublicHoliday": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "local_name": {
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Local Name",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "local_name",
+          "name"
+        ],
+        "title": "PublicHoliday",
+        "type": "object"
+      },
       "RegisterRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1243,6 +1419,40 @@
         "title": "VerifyEmailRequest",
         "type": "object"
       },
+      "WalkingEstimate": {
+        "additionalProperties": false,
+        "properties": {
+          "distance_meters": {
+            "minimum": 0.0,
+            "title": "Distance Meters",
+            "type": "integer"
+          },
+          "duration_seconds": {
+            "minimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "integer"
+          },
+          "source": {
+            "const": "OSRM",
+            "default": "OSRM",
+            "title": "Source",
+            "type": "string"
+          },
+          "stops": {
+            "maximum": 10.0,
+            "minimum": 2.0,
+            "title": "Stops",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "distance_meters",
+          "duration_seconds",
+          "stops"
+        ],
+        "title": "WalkingEstimate",
+        "type": "object"
+      },
       "WeatherDay": {
         "additionalProperties": false,
         "properties": {
@@ -1263,6 +1473,30 @@
               }
             ],
             "title": "Precipitation Probability"
+          },
+          "sunrise": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{2}:\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunrise"
+          },
+          "sunset": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{2}:\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunset"
           },
           "temperature_max": {
             "anyOf": [
@@ -1289,6 +1523,19 @@
               }
             ],
             "title": "Temperature Min"
+          },
+          "uv_index_max": {
+            "anyOf": [
+              {
+                "maximum": 25.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uv Index Max"
           },
           "weather_code": {
             "anyOf": [
@@ -1907,7 +2154,7 @@
             "required": false,
             "schema": {
               "default": "markdown",
-              "pattern": "^(markdown|json)$",
+              "pattern": "^(markdown|json|ics)$",
               "title": "Format",
               "type": "string"
             }
@@ -1933,7 +2180,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Експортувати план у JSON або Markdown"
+        "summary": "Експортувати план у JSON, Markdown або iCalendar"
       }
     },
     "/api/v1/jobs/{job_id}/google-maps": {
