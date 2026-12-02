@@ -22,7 +22,6 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
-    demo_token: SecretStr | None = None
     cors_allowed_origins: str = ""
     provider: Literal["auto", "mock", "openai_compat", "ollama"] = Field(
         default="auto",
@@ -231,11 +230,6 @@ class Settings(BaseSettings):
             raise ValueError("PUBLIC_BASE_URL must use HTTPS in production")
         if self.app_env == "production" and self.session_cookie_secure is False:
             raise ValueError("SESSION_COOKIE_SECURE cannot be disabled in production")
-        if self.app_env == "production" and (
-            self.demo_token is None
-            or len(self.demo_token.get_secret_value()) < 32
-        ):
-            raise ValueError("DEMO_TOKEN with at least 32 characters is required in production")
         if self.storage_backend == "postgres" and self.database_url is None:
             raise ValueError("DATABASE_URL is required when STORAGE_BACKEND=postgres")
         if self.provider == "openai_compat" and self.recorded_mode != "replay":

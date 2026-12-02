@@ -23,7 +23,6 @@
    DATABASE_URL=<секретний PostgreSQL connection string>
    SESSION_COOKIE_SECURE=true
    PUBLIC_BASE_URL=https://<ім’я-сервісу>.onrender.com
-   DEMO_TOKEN=<випадковий токен щонайменше 32 символи>
    RUN_WORKER_IN_WEB=true
    AI_ENABLED=true
    AI_JOBS_PER_USER_PER_DAY=3
@@ -34,9 +33,9 @@
    LLM_MODEL=<актуальний model ID>
    ```
 
-   Для платного тарифу також задайте `OPENAI_COMPAT_FREE_TIER=false`, `INPUT_COST_PER_MILLION_TOKENS` і `OUTPUT_COST_PER_MILLION_TOKENS` за актуальними цінами саме обраної моделі. `OPENAI_COMPAT_FREE_TIER=true` допустимо лише за підтвердженого free-tier; не вгадуйте ціну. `LLM_PROVIDER=mock` дозволяє запустити без хмарного ключа, але тоді `/health` покаже demo/mock, а не live-провайдера. Згенеруйте `DEMO_TOKEN` локально через `python -c "import secrets; print(secrets.token_urlsafe(32))"` і збережіть його окремо від репозиторію.
+   Для платного тарифу також задайте `OPENAI_COMPAT_FREE_TIER=false`, `INPUT_COST_PER_MILLION_TOKENS` і `OUTPUT_COST_PER_MILLION_TOKENS` за актуальними цінами саме обраної моделі. `OPENAI_COMPAT_FREE_TIER=true` допустимо лише за підтвердженого free-tier; не вгадуйте ціну. `LLM_PROVIDER=mock` дозволяє запустити без хмарного ключа, але тоді `/health` покаже demo/mock, а не live-провайдера.
 4. Не задавайте `CORS_ALLOWED_ORIGINS=*`. UI та API same-origin, тому залиште її порожньою; якщо інтеграція справді потребує CORS, укажіть лише конкретні HTTPS origins через кому.
-5. Запустіть deploy. Перевірте `/health` (доступний без токена), `/health/ready`, захист API без токена та повний mock smoke-сценарій із [scripts/smoke.py](../scripts/smoke.py). Увійдіть на `/login`, введіть DEMO_TOKEN і облікові дані. Render **Logs** отримує allowlisted `INFO`/`ERROR` JSON-події з `stdout` (і `uvicorn` запускається з `--no-access-log`); ключі, email і сирі запити/відповіді не серіалізуються.
+5. Запустіть deploy. Перевірте `/health`, `/health/ready`, захист API без входу та повний mock smoke-сценарій із [scripts/smoke.py](../scripts/smoke.py). Увійдіть або зареєструйтеся на `/login` / `/register`. Render **Logs** отримує allowlisted `INFO`/`ERROR` JSON-події з `stdout` (і `uvicorn` запускається з `--no-access-log`); ключі, email і сирі запити/відповіді не серіалізуються.
 
 `RUN_WORKER_IN_WEB=true` запускає worker у тому самому Python-процесі, тому на Render Free достатньо одного Web Service. Не запускайте додатковий worker на тих самих завданнях, якщо конфігурація це не передбачає. Схема PostgreSQL та provider mode ініціалізуються ідемпотентно при кожному старті. Після втрати worker lease незавершена задача переходить у `interrupted`; автоматичного платного повтору немає.
 
@@ -53,7 +52,6 @@
 ```powershell
 python -m pytest -q
 python eval\run.py --k 3
-$env:DEMO_TOKEN = "<з Render Environment>"
 python scripts\smoke.py https://<ім’я-сервісу>.onrender.com
 ```
 

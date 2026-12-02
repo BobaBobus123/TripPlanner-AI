@@ -58,10 +58,8 @@ def test_health_does_not_call_provider() -> None:
 
 def test_health_exposes_version_and_prompt_without_secrets(monkeypatch) -> None:
     monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890")
-    secret = "demo-secret-token-that-is-not-returned"
     settings = Settings(
         storage_backend="memory",
-        demo_token=secret,
         openai_compat_api_key="provider-secret-not-returned",
     )
     with TestClient(create_app(settings)) as client:
@@ -73,42 +71,21 @@ def test_health_exposes_version_and_prompt_without_secrets(monkeypatch) -> None:
     assert body["checks"]["ready"] is True
     assert body["checks"]["prompt_version"] == "plan-v7"
     assert body["checks"]["provider"] == "mock"
-    assert secret not in response.text
     assert "provider-secret-not-returned" not in response.text
 
 
-def test_demo_token_guards_data_routes_and_allows_ui_authentication() -> None:
-    demo_token = "demo-token-for-protected-deployment-tests-123"
+def test_unauthenticated_api_routes_require_login_without_demo_token() -> None:
     with TestClient(
-        create_app(Settings(storage_backend="memory", demo_token=demo_token))
+        create_app(Settings(storage_backend="memory"))
     ) as client:
         assert client.get("/health").status_code == 200
         assert client.get("/").status_code == 200
         denied = client.get("/api/v1/jobs")
-        wrong_token = client.post(
-            "/api/v1/demo/access",
-            json={"token": "not-the-demo-token"},
-        )
-        assert denied.status_code == 403
-        assert denied.json()["error"]["code"] == "demo_access_required"
-        assert wrong_token.status_code == 403
-        assert demo_token not in wrong_token.text
+        assert denied.status_code == 401
+        assert denied.json()["error"]["code"] == "unauthorized"
 
-        access = client.post(
-            "/api/v1/demo/access",
-            json={"token": demo_token},
-        )
-        assert access.status_code == 204
-        csrf = register(client)
+        register(client)
         assert client.get("/api/v1/jobs").status_code == 200
-
-        client.cookies.delete("tripplanner_demo")
-        header_access = client.get(
-            "/api/v1/jobs",
-            headers={"X-Demo-Token": demo_token},
-        )
-
-    assert header_access.status_code == 200
 
 
 def test_cors_configuration_rejects_wildcard_origins() -> None:

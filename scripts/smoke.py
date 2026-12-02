@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import time
 from datetime import date, timedelta
@@ -14,7 +13,7 @@ def fail(message: str) -> None:
     raise RuntimeError(message)
 
 
-def run(base_url: str, demo_token: str, timeout: float) -> None:
+def run(base_url: str, timeout: float) -> None:
     with httpx.Client(
         base_url=base_url.rstrip("/"),
         timeout=timeout,
@@ -43,7 +42,6 @@ def run(base_url: str, demo_token: str, timeout: float) -> None:
             fail(f"Protected route without access returned HTTP {denied.status_code}")
         print("unauthenticated access: denied")
 
-        client.headers["X-Demo-Token"] = demo_token
         email = f"smoke-{uuid4().hex}@example.com"
         password = f"smoke-{uuid4().hex}"
         registration = client.post(
@@ -138,7 +136,7 @@ def run(base_url: str, demo_token: str, timeout: float) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Check health, demo access, the mock trip flow, and controlled validation."
+        description="Check health, auth, the mock trip flow, and controlled validation."
     )
     parser.add_argument("url", help="Base URL, for example https://tripplanner.onrender.com")
     parser.add_argument(
@@ -148,11 +146,8 @@ def main() -> int:
         help="Per-request timeout in seconds (default: 15)",
     )
     args = parser.parse_args()
-    token = os.environ.get("DEMO_TOKEN", "")
-    if not token:
-        parser.error("set DEMO_TOKEN in the environment before running this smoke test")
     try:
-        run(args.url, token, args.timeout)
+        run(args.url, args.timeout)
     except (httpx.HTTPError, RuntimeError, ValueError, KeyError) as exc:
         print(f"Smoke test failed: {exc}", file=sys.stderr)
         return 1

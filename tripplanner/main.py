@@ -1,11 +1,8 @@
 import asyncio
-import hashlib
-import hmac
 import json
 import logging
 import os
 import re
-import secrets
 import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -36,7 +33,6 @@ from tripplanner.email import (
 from tripplanner.errors import ErrorCode, TripPlannerError, error_response
 from tripplanner.models import (
     DestinationSearchResponse,
-    DemoAccessRequest,
     DeleteAccountRequest,
     GoogleMapsInfo,
     ItineraryActivity,
@@ -104,7 +100,6 @@ PUBLIC_AUTH_PATHS = {
     "/api/v1/auth/password-reset",
     "/api/v1/auth/password-reset/confirm",
     "/api/v1/auth/login",
-    "/api/v1/demo/access",
 }
 
 
@@ -208,7 +203,6 @@ def create_app(
                 "Idempotency-Key",
                 "Last-Event-ID",
                 "X-CSRF-Token",
-                "X-Demo-Token",
                 "X-Request-ID",
             ],
             expose_headers=["Location", "Retry-After", "X-Request-ID"],
@@ -301,35 +295,6 @@ def create_app(
         candidate = request.headers.get("X-Request-ID", "")
         request_id = candidate if REQUEST_ID_PATTERN.fullmatch(candidate) else str(uuid4())
         request.state.request_id = request_id
-        demo_secret = (
-            app_settings.demo_token.get_secret_value()
-            if app_settings.demo_token is not None
-            else None
-        )
-        protected_api = (
-            request.url.path.startswith("/api/v1/")
-            and request.url.path not in PUBLIC_AUTH_PATHS
-            and request.method != "OPTIONS"
-        )
-        if protected_api and demo_secret is not None:
-            supplied = request.headers.get("X-Demo-Token", "")
-            cookie = request.cookies.get("tripplanner_demo", "")
-            expected_cookie = hmac.new(
-                demo_secret.encode("utf-8"),
-                b"TripPlanner demo access v1",
-                hashlib.sha256,
-            ).hexdigest()
-            token_valid = secrets.compare_digest(
-                supplied.encode("utf-8"), demo_secret.encode("utf-8")
-            )
-            cookie_valid = secrets.compare_digest(cookie, expected_cookie)
-            if not (token_valid or cookie_valid):
-                response = error_response(
-                    request, ErrorCode.DEMO_ACCESS_REQUIRED
-                )
-                response.headers["X-Request-ID"] = request_id
-                response.headers["Referrer-Policy"] = "no-referrer"
-                return response
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -373,40 +338,6 @@ def create_app(
     @app.get("/", include_in_schema=False)
     async def home():
         return index_page()
-
-    @app.post("/api/v1/demo/access", include_in_schema=False)
-    async def grant_demo_access(
-        payload: DemoAccessRequest, response: Response
-    ) -> Response:
-        configured = app_settings.demo_token
-        if configured is None:
-            return Response(status_code=204)
-        expected = configured.get_secret_value()
-        if not secrets.compare_digest(
-            payload.token.encode("utf-8"), expected.encode("utf-8")
-        ):
-            raise TripPlannerError(ErrorCode.DEMO_ACCESS_REQUIRED)
-        secure = (
-            app_settings.session_cookie_secure
-            if app_settings.session_cookie_secure is not None
-            else app_settings.app_env == "production"
-        )
-        cookie_value = hmac.new(
-            expected.encode("utf-8"),
-            b"TripPlanner demo access v1",
-            hashlib.sha256,
-        ).hexdigest()
-        response.set_cookie(
-            "tripplanner_demo",
-            cookie_value,
-            max_age=12 * 60 * 60,
-            httponly=True,
-            secure=secure,
-            samesite="lax",
-            path="/",
-        )
-        response.status_code = 204
-        return response
 
     @app.get("/login", include_in_schema=False)
     @app.get("/register", include_in_schema=False)
