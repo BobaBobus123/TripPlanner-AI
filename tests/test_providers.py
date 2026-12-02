@@ -506,3 +506,26 @@ def test_llm_environment_aliases_support_nvidia_compatible_configuration(
     assert settings.overall_deadline_seconds == 40
     assert settings.max_context_tokens == 4096
     assert settings.max_output_tokens == 1536
+
+
+def test_openai_compat_strips_markdown_json_fences() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '```json\n{"days":[],"missing_data":[]}\n```'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    settings = Settings(
+        _env_file=None,
+        provider="openai_compat",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+    provider = OpenAICompatProvider(settings, httpx.MockTransport(handler))
+    result = asyncio.run(provider.generate(make_request(), "safe prompt"))
+
+    assert result.content == '{"days":[],"missing_data":[]}'

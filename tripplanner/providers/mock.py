@@ -56,9 +56,9 @@ class MockProvider:
             "hostel": "хостел",
             "guesthouse": "гостьовий дім",
         }
-        guide_places = city_guide_places(request.destination)
+        guide_places = city_guide_places(request.destination) or self._places_from_prompt(prompt)
         if not guide_places:
-            raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+            raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
         activity_count = (
             2
             if (request.end_date - request.start_date).days + 1 > 7
@@ -67,7 +67,7 @@ class MockProvider:
         trip_dates = self._dates(request.start_date, request.end_date)
         all_day_routes = list(combinations(guide_places, activity_count))
         if len(trip_dates) > len(all_day_routes):
-            raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+            raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
         daily_budgets = request.daily_budget_allocations
         days: list[PlanDraftDay] = []
         seen_routes: set[tuple[str, ...]] = set()
@@ -104,9 +104,7 @@ class MockProvider:
             seen_routes.add(tuple(sorted(place.name for place in route)))
             activities = []
             for activity_index, place in enumerate(route):
-                action = city_guide_activity(request.destination, place.name)
-                if action is None:
-                    raise ProviderFailure(ErrorCode.INVALID_OUTPUT)
+                action = city_guide_activity(request.destination, place.name) or self._live_place_action(place)
                 activities.append(
                     ItineraryActivity(
                         place_name=place.name,
@@ -224,6 +222,46 @@ class MockProvider:
             if any(marker in interest for marker in markers):
                 return categories
         return set()
+
+    @staticmethod
+    def _places_from_prompt(prompt: str) -> list[LivePlace]:
+        if not prompt.strip():
+            return []
+        payload_text = prompt.strip()
+        begin_marker = "<<<UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS>>>"
+        end_marker = "<<<UNTRUSTED_USER_DATA_END>>>"
+        if begin_marker in payload_text:
+            payload_text = payload_text.split(begin_marker, 1)[1]
+            if end_marker in payload_text:
+                payload_text = payload_text.split(end_marker, 1)[0]
+        try:
+            data = json.loads(payload_text.strip())
+        except json.JSONDecodeError:
+            return []
+        if not isinstance(data, dict):
+            return []
+        live_info = data.get("live_information")
+        if not isinstance(live_info, dict):
+            return []
+        raw_attractions = live_info.get("attractions")
+        if not isinstance(raw_attractions, list):
+            return []
+        places: list[LivePlace] = []
+        for item in raw_attractions:
+            if not isinstance(item, dict):
+                continue
+            try:
+                places.append(LivePlace.model_validate(item))
+            except Exception:
+                continue
+        return places
+
+    @staticmethod
+    def _live_place_action(place: LivePlace) -> str:
+        return (
+            f"Огляньте локацію «{place.name}» та околиці за актуальною мапою; "
+            "доступ і графік уточніть перед візитом."
+        )[:240]
 
     @staticmethod
     def _why_it_fits(category: str, interest: str) -> str:

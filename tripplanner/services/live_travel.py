@@ -161,7 +161,7 @@ class LiveTravelService:
             sources.append("© OpenStreetMap contributors (Nominatim)")
         if weather_ok:
             sources.append("Open-Meteo")
-        if attractions or accommodations:
+        if any(p.source == "OpenStreetMap" for p in attractions) or accommodations:
             sources.append("OpenStreetMap")
         if climate is not None and climate.source not in sources:
             sources.append(climate.source)
@@ -171,8 +171,9 @@ class LiveTravelService:
             sources.append("Nager.Date")
         if country_info is not None and "REST Countries" not in sources:
             sources.append("REST Countries")
-        if city_summary is not None:
-            sources.append("Wikipedia")
+        if city_summary is not None or any(p.source == "Wikipedia" for p in attractions):
+            if "Wikipedia" not in sources:
+                sources.append("Wikipedia")
         if walking_estimate is not None:
             sources.append("OSRM")
 
@@ -898,7 +899,66 @@ class LiveTravelService:
                 'nwr[building~"house|church|cathedral|museum"]',
             ),
         )
-        return await self._fetch_overpass(client, query, 16)
+        places = await self._fetch_overpass(client, query, 16)
+        if not places and self._transport is None:
+            places = await self._wikipedia_geosearch_places(client, latitude, longitude)
+        return places
+
+    async def _wikipedia_geosearch_places(
+        self, client: httpx.AsyncClient, latitude: float, longitude: float
+    ) -> list[LivePlace]:
+        try:
+            _validate_coordinates(latitude, longitude)
+            response = await client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "geosearch",
+                    "gscoord": f"{latitude:.5f}|{longitude:.5f}",
+                    "gsradius": 5000,
+                    "gslimit": 16,
+                    "format": "json",
+                },
+                timeout=4.0,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            items = payload.get("query", {}).get("geosearch", []) if isinstance(payload, dict) else []
+            places: list[LivePlace] = []
+            seen: set[str] = set()
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                title = item.get("title")
+                lat = item.get("lat")
+                lon = item.get("lon")
+                if not isinstance(title, str) or len(title.strip()) < 2:
+                    continue
+                clean_title = title.strip()[:140]
+                lowered_title = clean_title.casefold()
+                if (
+                    clean_title[:4].isdigit()
+                    or any(
+                        noise in lowered_title
+                        for noise in ("attack", "shooting", "murder", "election", "disaster", "protest")
+                    )
+                    or lowered_title in seen
+                ):
+                    continue
+                seen.add(lowered_title)
+                places.append(
+                    LivePlace(
+                        name=clean_title,
+                        local_name=clean_title,
+                        category="attraction",
+                        latitude=float(lat) if isinstance(lat, (int, float)) and not isinstance(lat, bool) else None,
+                        longitude=float(lon) if isinstance(lon, (int, float)) and not isinstance(lon, bool) else None,
+                        source="Wikipedia",
+                    )
+                )
+            return places
+        except (httpx.HTTPError, TypeError, ValueError, ValidationError):
+            return []
 
     async def _overpass_accommodations(
         self, client: httpx.AsyncClient, latitude: float, longitude: float
