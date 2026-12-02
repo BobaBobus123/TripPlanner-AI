@@ -88,15 +88,80 @@ CITY_LOCATIONS: dict[str, tuple[float, float, str]] = {
     "lviv": (49.8397, 24.0297, "UA"),
 }
 
+# Local OpenStreetMap search names for offline guide entries (with optional Ukrainian label overrides)
+CITY_PLACE_LOCAL_NAMES: dict[str, str] = {
+    "Танцюючий будинок": "Tančící dům",
+    "Вишеград": "Vyšehrad",
+    "Будинок «У Чорної Матері Божої»": "Dům U Černé Matky Boží",
+    "Виногради": "Vinohrady",
+    "Староміська площа": "Staroměstské náměstí",
+    "Летенські сади": "Letenské sady",
+    "Празький град": "Pražský hrad",
+    "Карлів міст": "Karlův most",
+    "Мала Страна": "Malá Strana",
+    "Національний театр": "Národní divadlo",
+    "Вацлавська площа": "Václavské náměstí",
+    "Петршинський пагорб": "Petřín",
+    "Парк Ґуель": "Park Güell",
+    "Саграда Фамілія": "Sagrada Família",
+    "Каса-Батльо": "Casa Batlló",
+    "Готичний квартал": "Barri Gòtic",
+    "Ель-Борн": "El Born",
+    "Гора Монжуїк": "Montjuïc",
+    "Каса-Міла": "Casa Milà",
+    "Ла-Рамбла": "La Rambla",
+    "Кафедральний собор Барселони": "Catedral de Barcelona",
+    "Національний музей мистецтва Каталонії": "Museu Nacional d'Art de Catalunya",
+    "Ель-Раваль": "El Raval",
+    "Площа Каталонії": "Plaça de Catalunya",
+    "Ринок Ла-Бокерія": "Mercat de la Boqueria",
+    "Ринок Санта-Катерина": "Mercat de Santa Caterina",
+    "Ринок Сант-Антоні": "Mercat de Sant Antoni",
+    "Ринкова площа": "Rynek Główny",
+    "Вавельський замок": "Zamek Królewski na Wawelu",
+    "Казімєж": "Kazimierz",
+    "Планти": "Planty",
+    "Базиліка Святої Марії": "Bazylika Mariacka",
+    "Фабрика Шиндлера": "Fabryka Emalia Oskara Schindlera",
+    "Суконні ряди": "Sukiennice",
+    "Краківський барбакан": "Barbakan Krakowski",
+    "Костел святих Петра і Павла": "Kościół Świętych Apostołów Piotra i Pawła",
+    "Курган Костюшка": "Kopiec Kościuszki",
+    "Базиліка Святого Франциска": "Bazylika św. Franciszka z Asyżu",
+    "Музей Чарторийських": "Muzeum Książąt Czartoryskich",
+    "Старий Клепаж": "Stary Kleparz",
+}
+
+CITY_PLACE_UK_NAMES: dict[str, str] = {
+    "Havelské tržiště": "Гавельський ринок",
+    "Manifesto Market": "Фуд-ринок Маніфесто",
+    "Lokál Dlouhááá": "Ресторан Локал Длоуга",
+    "Hala Targowa": "Хала Таргова",
+    "Plac Nowy": "Нова площа",
+}
+
 
 def city_guide_places(destination: str) -> list[LivePlace]:
     normalized_destination = _normalize(destination)
     for city, aliases in CITY_ALIASES.items():
         if any(_normalize(alias) in normalized_destination for alias in aliases):
-            return [
-                LivePlace(name=name, category=category, source="Offline guide")
-                for name, category, _ in CITY_GUIDES[city]
-            ]
+            places: list[LivePlace] = []
+            for name, category, _ in CITY_GUIDES[city]:
+                local_name = CITY_PLACE_LOCAL_NAMES.get(name, name)
+                name_uk = (
+                    CITY_PLACE_UK_NAMES.get(name)
+                    or (name if local_name != name else None)
+                )
+                places.append(
+                    LivePlace(
+                        name=name,
+                        local_name=local_name,
+                        name_uk=name_uk,
+                        category=category,
+                        source="Offline guide",
+                    )
+                )
+            return places
     return []
 
 

@@ -165,6 +165,7 @@ class ProviderModeRequest(StrictModel):
 
 class ItineraryActivity(StrictModel):
     place_name: str = Field(min_length=2, max_length=140)
+    place_name_uk: str | None = Field(default=None, max_length=140)
     time_block: TimeBlock
     action: str = Field(min_length=12, max_length=240)
     why_it_fits: str = Field(min_length=8, max_length=200)
@@ -277,6 +278,8 @@ class WalkingEstimate(StrictModel):
 
 class LivePlace(StrictModel):
     name: str = Field(min_length=2, max_length=140)
+    local_name: str | None = Field(default=None, max_length=140)
+    name_uk: str | None = Field(default=None, max_length=140)
     category: str = Field(min_length=1, max_length=60)
     address: str | None = Field(default=None, max_length=180)
     latitude: float | None = Field(default=None, ge=-90, le=90)

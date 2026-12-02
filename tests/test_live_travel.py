@@ -515,7 +515,11 @@ def test_collect_populates_free_guide_enrichments_and_nbu_uah() -> None:
                                 "type": "node",
                                 "lat": 50.0619,
                                 "lon": 19.9369,
-                                "tags": {"name": "Main Market Square", "tourism": "attraction"},
+                                "tags": {
+                                    "name": "Main Market Square",
+                                    "name:uk": "Ринкова площа",
+                                    "tourism": "attraction",
+                                },
                             },
                             {
                                 "type": "node",
@@ -616,6 +620,10 @@ def test_collect_populates_free_guide_enrichments_and_nbu_uah() -> None:
     assert info.walking_estimate.distance_meters == 1350
     assert info.walking_estimate.duration_seconds == 960
     assert info.walking_estimate.stops == 2
+
+    first_attraction = next(p for p in info.attractions if p.name == "Main Market Square")
+    assert first_attraction.local_name == "Main Market Square"
+    assert first_attraction.name_uk == "Ринкова площа"
 
     for source_name in ("Open-Meteo", "OpenStreetMap", "NBU", "Nager.Date", "REST Countries", "Wikipedia", "OSRM"):
         assert source_name in info.sources

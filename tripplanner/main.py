@@ -1109,10 +1109,16 @@ def render_plan_markdown(plan: PlanResponse) -> str:
             )
         for activity in day.activities:
             if isinstance(activity, ItineraryActivity):
+                place_label = activity.place_name
+                if (
+                    activity.place_name_uk
+                    and activity.place_name_uk.casefold() != place_label.casefold()
+                ):
+                    place_label = f"{place_label} — {activity.place_name_uk}"
                 lines.extend(
                     [
                         f"- **{time_blocks[activity.time_block]} · "
-                        f"{escape(activity.place_name)}**",
+                        f"{escape(place_label)}**",
                         f"  - Що зробити: {escape(activity.action)}",
                         f"  - Чому підходить: {escape(activity.why_it_fits)}",
                         f"  - Логістика: {escape(activity.logistics)}",
@@ -1163,8 +1169,14 @@ def render_plan_ics(plan: PlanResponse) -> str:
         activity_lines = []
         for activity in day.activities:
             if isinstance(activity, ItineraryActivity):
+                place_label = activity.place_name
+                if (
+                    activity.place_name_uk
+                    and activity.place_name_uk.casefold() != place_label.casefold()
+                ):
+                    place_label = f"{place_label} ({activity.place_name_uk})"
                 activity_lines.append(
-                    f"{time_blocks[activity.time_block]} · {activity.place_name}: "
+                    f"{time_blocks[activity.time_block]} · {place_label}: "
                     f"{activity.action} ({activity.logistics})"
                 )
             else:

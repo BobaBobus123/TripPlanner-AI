@@ -87,6 +87,7 @@ class PlanOrchestrator:
         live_info_data = (
             live_info.model_dump(
                 mode="json",
+                exclude_none=True,
                 exclude={"city_summary", "country_info", "walking_estimate"},
             )
             if live_info
@@ -280,10 +281,22 @@ class PlanOrchestrator:
     ) -> PlanResponse:
         reconcile_verified_missing_data(draft, request, live_info)
         draft.live_info = live_info
+        places_by_name = {
+            place.name.casefold(): place
+            for place in (live_info.attractions if live_info else [])
+        }
         for day, allocation in zip(
             draft.days, request.daily_budget_allocations, strict=True
         ):
             day.daily_budget_limit = allocation
+            for activity in day.activities:
+                if (
+                    hasattr(activity, "place_name_uk")
+                    and not activity.place_name_uk
+                ):
+                    matched = places_by_name.get(activity.place_name.casefold())
+                    if matched is not None and matched.name_uk:
+                        activity.place_name_uk = matched.name_uk
         return PlanResponse(
             id=str(uuid4()),
             destination=request.destination,

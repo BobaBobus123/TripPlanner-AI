@@ -74,23 +74,19 @@
                       </div>
                       <div class="field">
                         <label for="currency">Валюта бюджету</label>
-                        <div class="currency-controls">
-                          <select id="currency-preset" aria-label="Швидко вибрати популярну валюту">
-                            <option value="">Популярні…</option>
-                            <option value="UAH">UAH · гривня</option>
-                            <option value="USD">USD · долар США</option>
-                            <option value="EUR">EUR · євро</option>
-                            <option value="PLN">PLN · злотий</option>
-                            <option value="CZK">CZK · чеська крона</option>
-                            <option value="GBP">GBP · фунт</option>
-                            <option value="CHF">CHF · франк</option>
-                            <option value="TRY">TRY · турецька ліра</option>
-                            <option value="JPY">JPY · єна</option>
-                            <option value="CAD">CAD · канадський долар</option>
-                          </select>
-                          <input id="currency" name="currency" value="USD" autocomplete="off" autocapitalize="characters" placeholder="Власний код" pattern="[A-Za-z]{3}" maxlength="3" required aria-describedby="currency-help">
-                        </div>
-                        <p class="hint" id="currency-help">Виберіть варіант ліворуч або введіть будь-який власний ISO-код із 3 літер. Конвертація валют не виконується.</p>
+                        <select id="currency" name="currency" required aria-describedby="currency-help">
+                          <option value="UAH">UAH · гривня</option>
+                          <option value="USD" selected>USD · долар США</option>
+                          <option value="EUR">EUR · євро</option>
+                          <option value="PLN">PLN · злотий</option>
+                          <option value="CZK">CZK · чеська крона</option>
+                          <option value="GBP">GBP · фунт</option>
+                          <option value="CHF">CHF · франк</option>
+                          <option value="TRY">TRY · турецька ліра</option>
+                          <option value="JPY">JPY · єна</option>
+                          <option value="CAD">CAD · канадський долар</option>
+                        </select>
+                        <p class="hint" id="currency-help">Оберіть валюту, у якій плануєте бюджет (довідковий курс рахується автоматично).</p>
                       </div>
                       <div class="field">
                         <label for="travelers">Кількість мандрівників</label>
