@@ -4,18 +4,31 @@
                   <h2 id="new-trip-title" tabindex="-1">Сплануйте свою подорож</h2>
                 </div>
                 <aside class="trip-preview" aria-label="Попередній підсумок подорожі">
+                  <p class="preview-kicker">ЖИВИЙ ПІДСУМОК</p>
                   <h3 id="preview-destination">Куди вирушимо?</h3>
                   <p class="preview-origin" id="preview-origin">Місце виїзду можна додати</p>
                   <div class="preview-facts">
                     <span id="preview-dates">Оберіть дати</span>
                     <span id="preview-duration">Тривалість з’явиться тут</span>
                     <span id="preview-budget">Бюджет на людину —</span>
+                    <span id="preview-planning-mode">Режим: перевіряємо…</span>
                   </div>
                 </aside>
               </div>
               <p class="plan-disclaimer">Маршрут — це рекомендації. Квитки й житло не бронюються, ціни потрібно перевірити.</p>
               <section class="card new-trip-form-card" aria-labelledby="form-title">
-                <h2 id="form-title">Деталі подорожі</h2>
+                <div class="new-trip-form-top">
+                  <h2 id="form-title">Деталі подорожі</h2>
+                  <div class="planning-mode-inline" aria-label="Режим планування">
+                    <span class="planning-mode-inline-label">Режим планування:</span>
+                    <div class="mode-segmented" role="radiogroup" aria-label="Вибір режиму планування" data-planning-mode-group>
+                      <button type="button" class="mode-segment" role="radio" aria-checked="false" data-planning-mode="mock">Демо-довідник</button>
+                      <button type="button" class="mode-segment" role="radio" aria-checked="false" data-planning-mode="openai_compat">Хмарний AI</button>
+                      <button type="button" class="mode-segment" role="radio" aria-checked="false" data-planning-mode="ollama">Ollama</button>
+                    </div>
+                  </div>
+                </div>
+                <p class="hint planning-mode-inline-hint" id="new-planning-mode-hint" role="status" aria-live="polite"></p>
                 <ol class="steps" aria-label="Кроки створення плану">
                   <li aria-current="step"><span>1</span>Подорож</li>
                   <li><span>2</span>Побажання</li>

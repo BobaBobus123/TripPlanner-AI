@@ -9,6 +9,7 @@ import secrets
 import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -223,6 +224,15 @@ def create_app(
     }
     provider = providers[app_settings.default_provider_mode]
     daily_budget = DailyBudget(app_settings, repository)
+    zero_cost_budget = DailyBudget(
+        app_settings.model_copy(
+            update={
+                "input_cost_per_million_tokens": Decimal("0"),
+                "output_cost_per_million_tokens": Decimal("0"),
+            }
+        ),
+        repository,
+    )
     live_travel_service = LiveTravelService(
         nominatim_base_url=str(app_settings.nominatim_base_url)
     )
@@ -241,7 +251,7 @@ def create_app(
         mode: PlanOrchestrator(
             selected_provider,
             app_settings,
-            daily_budget,
+            daily_budget if mode == "openai_compat" else zero_cost_budget,
             live_travel_service=live_travel_service,
             fallback_provider=providers["mock"] if mode != "mock" else None,
             provider_gateway=ProviderGateway(
@@ -1102,6 +1112,8 @@ def render_plan_markdown(plan: PlanResponse) -> str:
                         f"  - Логістика: {escape(activity.logistics)}",
                     ]
                 )
+            else:
+                lines.append(f"- {escape(str(activity))}")
         if day.estimated_cost is not None:
             lines.extend(
                 [

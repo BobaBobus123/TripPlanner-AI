@@ -109,6 +109,15 @@
       let statusPollTimer = null;
       let tripJobs = [];
       let pendingDeleteJobId = null;
+      let pendingPostLoginPath = null;
+      let lastSavedPlanNotice = null;
+      let planningModeState = {
+        mode: "mock",
+        available_modes: ["mock"],
+        is_admin: false,
+        uses_global_default: true,
+        model: null
+      };
       const activeJobStatuses = new Set([
         "queued",
         "preparing",
@@ -389,8 +398,30 @@
         stopJobUpdates();
         currentUser = null;
         csrfToken = "";
+        tripJobs = [];
+        pendingDeleteJobId = null;
+        activeJobId = null;
+        pendingSubmission = null;
+        lastSavedPlanNotice = null;
+        planningModeState = {
+          mode: "mock",
+          available_modes: ["mock"],
+          is_admin: false,
+          uses_global_default: true,
+          model: null
+        };
+        document.querySelector("#global-planning-mode-box").hidden = true;
+        sessionStorage.removeItem("tripplanner:activeJobId");
+        sessionStorage.removeItem("tripplanner:pendingSubmission");
         shell.classList.remove("is-authenticated");
         document.querySelector("#account-actions").hidden = true;
+        document.querySelector("#account-email").textContent = "";
+        document.querySelector("#account-page-email").textContent = "";
+        document.querySelector("#dashboard-trip-list").replaceChildren();
+        document.querySelector("#history-list").replaceChildren();
+        document.querySelector("#job-result").replaceChildren();
+        document.querySelector("#google-maps-info").replaceChildren();
+        document.querySelector("#google-maps-info").hidden = true;
         document.querySelector("#workspace").hidden = true;
         document.querySelector("#auth-card").hidden = false;
         window.history.replaceState(null, "", "/login");
@@ -454,10 +485,16 @@
             return;
           }
           csrfToken = body.csrf_token;
+          const redirectPath = pendingPostLoginPath;
+          pendingPostLoginPath = null;
           showWorkspace(body.user);
           document.querySelector("#auth-status").hidden = true;
-          await loadTrips();
-          await restoreLastJob();
+          await Promise.all([loadTrips(), loadPlanningModeSettings()]);
+          if (redirectPath) {
+            await navigateTo(redirectPath, true);
+          } else {
+            await restoreLastJob();
+          }
         } catch {
           await checkService();
           showAuthMessage(`Не вдалося виконати запит до ${window.location.origin}. Перевірте стан сервера вище.`, true);
@@ -688,7 +725,7 @@
           const body = await response.json();
           csrfToken = body.csrf_token;
           showWorkspace(body.user);
-          await loadTrips();
+          await Promise.all([loadTrips(), loadPlanningModeSettings()]);
           await restoreLastJob();
         } catch {
           showAuthMessage("Не вдалося перевірити обліковий запис. Оновіть сторінку.", true);
@@ -748,6 +785,9 @@
           "reset-password"
         ];
         if (!currentUser && !authPages.includes(route.page)) {
+          if (route.page !== "dashboard" && window.location.pathname !== "/") {
+            pendingPostLoginPath = window.location.pathname;
+          }
           window.history.replaceState(null, "", "/login");
           route = {page: "login"};
         } else if (currentUser && authPages.includes(route.page)) {
@@ -811,6 +851,7 @@
         } else {
           stopJobUpdates();
           if (route.page === "dashboard" || route.page === "trips") await loadTrips();
+          if (route.page === "new" || route.page === "account") await loadPlanningModeSettings();
         }
       }
 
@@ -844,6 +885,25 @@
         return `Створено ${new Date(job.created_at).toLocaleDateString("uk-UA")}`;
       }
 
+      const sourceLabels = {
+        main: "AI",
+        mock: "Демо",
+        fallback: "Резерв",
+        cache: "Кеш",
+        ollama: "Ollama",
+        recorded: "Запис"
+      };
+
+      function createSourceBadge(source) {
+        if (!sourceLabels[source]) return null;
+        const sourceBadge = document.createElement("span");
+        sourceBadge.className = "status-pill trip-origin-pill";
+        sourceBadge.dataset.source = source;
+        sourceBadge.title = `Джерело плану: ${source}`;
+        sourceBadge.textContent = sourceLabels[source];
+        return sourceBadge;
+      }
+
       function createTripCard(job) {
         const card = document.createElement("article");
         card.className = "trip-card";
@@ -858,23 +918,8 @@
         badge.dataset.status = job.status;
         badge.textContent = statusLabel(job.status);
         top.append(icon, badge);
-        const sourceLabels = {
-          main: "AI",
-          mock: "Демо",
-          fallback: "Резерв",
-          cache: "Кеш",
-          ollama: "Ollama",
-          recorded: "Запис"
-        };
-        const source = job.plan?.source;
-        if (sourceLabels[source]) {
-          const sourceBadge = document.createElement("span");
-          sourceBadge.className = "status-pill trip-origin-pill";
-          sourceBadge.dataset.source = source;
-          sourceBadge.title = `Джерело плану: ${source}`;
-          sourceBadge.textContent = sourceLabels[source];
-          top.append(sourceBadge);
-        }
+        const sourceBadge = createSourceBadge(job.plan?.source);
+        if (sourceBadge) top.append(sourceBadge);
         const heading = document.createElement("h3");
         heading.textContent = job.destination || "Подорож";
         const dates = document.createElement("p");
@@ -898,10 +943,15 @@
         const dates = document.createElement("p");
         dates.textContent = formattedTripDates(job);
         info.append(heading, dates);
+        const badges = document.createElement("div");
+        badges.className = "trip-row-badges";
         const badge = document.createElement("span");
         badge.className = "status-pill";
         badge.dataset.status = job.status;
         badge.textContent = statusLabel(job.status);
+        badges.append(badge);
+        const sourceBadge = createSourceBadge(job.plan?.source);
+        if (sourceBadge) badges.append(sourceBadge);
         const link = document.createElement("a");
         link.className = "button secondary small";
         link.href = `/trips/${encodeURIComponent(job.id)}`;
@@ -923,7 +973,7 @@
           `Видалити маршрут «${job.destination || "Подорож"}»`
         );
         actions.append(link, deleteButton);
-        row.append(info, badge, actions);
+        row.append(info, badges, actions);
         return row;
       }
 
@@ -1119,7 +1169,7 @@
             statusPill.dataset.status = "interrupted";
             statusPill.textContent = "Не знайдено";
             document.querySelector("#job-message").textContent =
-              "Не знайшли цю задачу. У локальному режимі пам’ять очищається після перезапуску сервера.";
+              "Не знайшли цю подорож. Можливо, її було видалено або посилання застаріло.";
             document.querySelector("#job-progress-bar").hidden = true;
             document.querySelector("#cancel-job").hidden = true;
             renderProgressState("interrupted");
@@ -1146,7 +1196,6 @@
         if (initialJob && job) renderJob(job);
         if (!job) return false;
         if (["completed", "failed", "cancelled", "interrupted"].includes(job.status)) return true;
-        if (!initialJob) renderJob(job);
         const url = `/api/v1/jobs/${encodeURIComponent(jobId)}/events?after_id=${encodeURIComponent(job.latest_event_id)}`;
         activeEventSource = new EventSource(url);
         statusPollTimer = setInterval(() => { pollJob(jobId); }, 5000);
@@ -1289,6 +1338,8 @@
             traveler_count: fields.traveler_count.value,
             interests: fields.interests.value,
             constraints: fields.constraints.value,
+            travel_style: fields.travel_style.value,
+            accommodation_type: fields.accommodation_type.value,
             weather_required: document.querySelector("#weather-required").checked
           }));
           rememberStatus.textContent = "Налаштування збережені лише у цьому браузері.";
@@ -1406,6 +1457,7 @@
       function renderReview() {
         const payload = requestPayload();
         const entries = [
+          ["Режим планування", planningModeLabel(planningModeState.mode)],
           ["Напрямок", payload.destination],
           ["Звідки", payload.origin || "Не вказано"],
           ["Дати", `${payload.start_date} — ${payload.end_date}`],
@@ -1535,10 +1587,16 @@
         const overview = document.createElement("section");
         overview.className = "plan-overview";
         overview.setAttribute("aria-label", "Підсумок плану");
+        const overviewBadges = document.createElement("div");
+        overviewBadges.className = "plan-overview-badges";
         const source = document.createElement("span");
         source.className = "plan-source";
         source.textContent = sourceNames[plan.source] || "Джерело плану не вказане";
-        overview.append(source);
+        const versionBadge = document.createElement("span");
+        versionBadge.className = "plan-version-badge";
+        versionBadge.textContent = `Версія ${plan.version || 1}`;
+        overviewBadges.append(source, versionBadge);
+        overview.append(overviewBadges);
 
         const facts = document.createElement("div");
         facts.className = "plan-facts";
@@ -1671,6 +1729,7 @@
           };
           const lines = [
             `# Маршрут: ${plan.destination}`,
+            `Дати: ${plan.start_date} — ${plan.end_date}`,
             `Бюджет: ${formatAmount(Number(plan.budget))} ${plan.currency}`,
             "",
             ...plan.days.flatMap((day, index) => [
@@ -1694,6 +1753,9 @@
           try {
             await navigator.clipboard.writeText(lines.join("\n"));
             copyButton.textContent = "План скопійовано";
+            window.setTimeout(() => {
+              if (copyButton.isConnected) copyButton.textContent = "Скопіювати план";
+            }, 2500);
           } catch {
             copyButton.textContent = "Копіювання недоступне";
           }
@@ -1712,6 +1774,12 @@
         variantNote.className = "hint variant-note";
         variantNote.textContent =
           "Новий варіант створиться окремо; збережені правки цього маршруту залишаться без змін.";
+        if (lastSavedPlanNotice && lastSavedPlanNotice.jobId === jobId) {
+          variantStatus.hidden = false;
+          variantStatus.classList.toggle("error", Boolean(lastSavedPlanNotice.isError));
+          variantStatus.textContent = lastSavedPlanNotice.text;
+          lastSavedPlanNotice = null;
+        }
         target.append(actions, variantNote, variantStatus);
 
         const weatherByDate = new Map(
@@ -1878,6 +1946,7 @@
             };
             const timeTag = document.createElement("span");
             timeTag.className = "activity-tag";
+            timeTag.dataset.timeBlock = activity.time_block || "flexible";
             timeTag.textContent = timeBlockLabels[activity.time_block] || "Час не задано";
             metadata.append(timeTag);
             const categoryLabels = {
@@ -1950,22 +2019,37 @@
         const structuredPlan = plan.days.some((day) =>
           day.activities.some((activity) => typeof activity !== "string")
         );
+        const knownPlaces = Array.from(
+          new Set([
+            ...(plan.live_info?.attractions || []).map((place) => place.name),
+            ...plan.days.flatMap((day) => day.activities.map(placeName))
+          ].filter(Boolean))
+        );
+        const placesDatalist = document.createElement("datalist");
+        placesDatalist.id = `plan-edit-places-${crypto.randomUUID()}`;
+        for (const knownPlace of knownPlaces) {
+          const option = document.createElement("option");
+          option.value = knownPlace;
+          placesDatalist.append(option);
+        }
         hint.textContent = structuredPlan
-          ? `Редагуйте назву місця, дію, зв'язок з інтересом і логістику; потрібно ${activitiesPerDay} різних пунктів на день.`
+          ? `Редагуйте час, перевірену назву місця зі списку, дію, зв’язок з інтересом і логістику; потрібно ${activitiesPerDay} різних пунктів на день без повторення днів.`
           : "Старий текстовий план можна редагувати як окремі пункти.";
-        form.append(heading, hint);
+        form.append(heading, hint, placesDatalist);
         for (const [dayIndex, day] of plan.days.entries()) {
           const fieldset = document.createElement("fieldset");
           fieldset.className = "plan-edit-day";
           fieldset.dataset.dayIndex = String(dayIndex);
           const legend = document.createElement("legend");
-          legend.textContent = day.date;
+          legend.textContent = `День ${dayIndex + 1} · ${day.date}`;
           fieldset.append(legend);
           for (const [activityIndex, activity] of day.activities.entries()) {
-            appendPlanActivityField(fieldset, activity, dayIndex, activityIndex);
+            appendPlanActivityField(fieldset, activity, dayIndex, activityIndex, placesDatalist.id);
           }
           form.append(fieldset);
         }
+        const editorActions = document.createElement("div");
+        editorActions.className = "plan-editor-actions";
         const saveButton = document.createElement("button");
         saveButton.type = "submit";
         saveButton.className = "button";
@@ -1978,16 +2062,20 @@
           form.remove();
           actions.hidden = false;
         });
+        editorActions.append(saveButton, cancelButton);
         const status = document.createElement("p");
         status.className = "notice";
         status.hidden = true;
         status.setAttribute("aria-live", "polite");
-        form.append(saveButton, cancelButton, status);
+        form.append(editorActions, status);
         actions.hidden = true;
         actions.after(form);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
+          if (!form.reportValidity()) return;
           saveButton.disabled = true;
+          status.hidden = true;
+          status.classList.remove("error");
           const days = plan.days.map((day, dayIndex) => {
             const fieldset = form.querySelector(`[data-day-index="${dayIndex}"]`);
             return {
@@ -1998,6 +2086,7 @@
                 const legacyField = row.querySelector('[data-field="legacy"]');
                 if (legacyField) return legacyField.value.trim();
                 return {
+                  time_block: row.querySelector('[data-field="time_block"]').value || "flexible",
                   place_name: row.querySelector('[data-field="place_name"]').value.trim(),
                   action: row.querySelector('[data-field="action"]').value.trim(),
                   why_it_fits: row.querySelector('[data-field="why_it_fits"]').value.trim(),
@@ -2020,19 +2109,27 @@
               return;
             }
             if (response.status === 409) {
+              lastSavedPlanNotice = {
+                jobId,
+                isError: true,
+                text: "План уже змінено в іншій вкладці. Завантажили актуальну версію."
+              };
               await pollJob(jobId);
-              document.querySelector("#job-message").textContent =
-                "План уже змінено в іншій вкладці. Завантажили актуальну версію.";
               return;
             }
             if (!response.ok) {
               status.hidden = false;
               status.classList.add("error");
               status.textContent = response.status === 422
-                ? `Перевірте активності: потрібно ${activitiesPerDay} різних пунктів на кожен день.`
+                ? `Не вдалося зберегти зміни. Переконайтеся, що вибрано перевірене місце зі списку, заповнено описи потрібної довжини, у кожному дні ${activitiesPerDay} різних пунктів і дні не повторюються.`
                 : "Не вдалося зберегти зміни. Спробуйте ще раз.";
               return;
             }
+            lastSavedPlanNotice = {
+              jobId,
+              isError: false,
+              text: `Збережено нову версію плану (версія ${(plan.version || 1) + 1}).`
+            };
             await pollJob(jobId);
           } catch {
             status.hidden = false;
@@ -2044,7 +2141,7 @@
         });
       }
 
-      function appendPlanActivityField(fieldset, activity, dayIndex, activityIndex) {
+      function appendPlanActivityField(fieldset, activity, dayIndex, activityIndex, placesDatalistId = "") {
         const row = document.createElement("div");
         row.className = "plan-edit-activity";
         if (typeof activity === "string") {
@@ -2052,6 +2149,7 @@
           const input = document.createElement("textarea");
           input.id = `plan-edit-${dayIndex}-${activityIndex}-legacy-${crypto.randomUUID()}`;
           input.dataset.field = "legacy";
+          input.minLength = 12;
           input.maxLength = 500;
           input.required = true;
           input.value = activityEditorText(activity);
@@ -2061,17 +2159,52 @@
           fieldset.append(row);
           return;
         }
+        const timeLabel = document.createElement("label");
+        const timeSelect = document.createElement("select");
+        timeSelect.id = `plan-edit-${dayIndex}-${activityIndex}-time_block-${crypto.randomUUID()}`;
+        timeSelect.dataset.field = "time_block";
+        for (const [value, text] of [
+          ["morning", "Ранок"],
+          ["midday", "Середина дня"],
+          ["afternoon", "Після обіду"],
+          ["evening", "Вечір"],
+          ["flexible", "Час не задано"]
+        ]) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = text;
+          timeSelect.append(option);
+        }
+        timeSelect.value = activity.time_block || "flexible";
+        timeLabel.htmlFor = timeSelect.id;
+        timeLabel.textContent = `${activityIndex + 1}. Час доби`;
+        row.append(timeLabel, timeSelect);
+
+        const placeLabel = document.createElement("label");
+        const placeInput = document.createElement("input");
+        placeInput.type = "text";
+        placeInput.id = `plan-edit-${dayIndex}-${activityIndex}-place_name-${crypto.randomUUID()}`;
+        placeInput.dataset.field = "place_name";
+        if (placesDatalistId) placeInput.setAttribute("list", placesDatalistId);
+        placeInput.minLength = 2;
+        placeInput.maxLength = 140;
+        placeInput.required = true;
+        placeInput.value = activity.place_name;
+        placeLabel.htmlFor = placeInput.id;
+        placeLabel.textContent = `${activityIndex + 1}. Місце (з довідкового списку)`;
+        row.append(placeLabel, placeInput);
+
         const fields = [
-          ["place_name", "Місце", 140],
-          ["action", "Що зробити або побачити", 240],
-          ["why_it_fits", "Чому це відповідає інтересу", 200],
-          ["logistics", "Логістика та що перевірити", 240]
+          ["action", "Що зробити або побачити", 12, 240],
+          ["why_it_fits", "Чому це відповідає інтересу", 8, 200],
+          ["logistics", "Логістика та що перевірити", 8, 240]
         ];
-        for (const [field, labelText, maxLength] of fields) {
+        for (const [field, labelText, minLength, maxLength] of fields) {
           const label = document.createElement("label");
           const input = document.createElement("textarea");
           input.id = `plan-edit-${dayIndex}-${activityIndex}-${field}-${crypto.randomUUID()}`;
           input.dataset.field = field;
+          input.minLength = minLength;
           input.maxLength = maxLength;
           input.required = true;
           input.value = activity[field];
@@ -2107,7 +2240,7 @@
           for (const revision of revisions) {
             const item = document.createElement("li");
             const label = document.createElement("span");
-            label.textContent = `Версія ${revision.version} · ${new Date(revision.created_at).toLocaleString()}`;
+            label.textContent = `Версія ${revision.version} · ${new Date(revision.created_at).toLocaleString("uk-UA")}`;
             item.append(label);
             if (revision.version !== plan.version) {
               const restoreButton = document.createElement("button");
@@ -2133,23 +2266,32 @@
                     return;
                   }
                   if (restored.status === 409) {
+                    lastSavedPlanNotice = {
+                      jobId,
+                      isError: true,
+                      text: "План уже змінено в іншій вкладці. Завантажили актуальну версію."
+                    };
                     await pollJob(jobId);
                     return;
                   }
                   if (restored.ok) {
+                    lastSavedPlanNotice = {
+                      jobId,
+                      isError: false,
+                      text: `Відновлено версію ${revision.version} як версію ${(plan.version || 1) + 1}.`
+                    };
                     await pollJob(jobId);
                     return;
                   }
+                  if (!status.isConnected) panel.append(status);
+                  status.className = "notice error";
+                  status.textContent = "Не вдалося відновити версію. Оновіть сторінку та повторіть спробу.";
                 } catch {
                   if (!status.isConnected) panel.append(status);
                   status.className = "notice error";
                   status.textContent = "Не вдалося з’єднатися із сервером. Спробуйте повторити дію.";
-                }
-                restoreButton.disabled = false;
-                if (!status.isConnected) panel.append(status);
-                status.className = "notice error";
-                if (!status.textContent) {
-                  status.textContent = "Не вдалося відновити версію. Оновіть сторінку та повторіть спробу.";
+                } finally {
+                  restoreButton.disabled = false;
                 }
               });
               item.append(restoreButton);
@@ -2157,6 +2299,7 @@
             list.append(item);
           }
           status.remove();
+          status.textContent = "";
           panel.append(list);
         } catch {
           status.className = "notice error";
@@ -2242,8 +2385,8 @@
         } catch (error) {
           status.classList.add("error");
           status.textContent = error instanceof Error && error.message === "maps_not_configured"
-            ? "Google Maps ще не підключено. Увімкніть Places API (New) і Routes API та додайте GOOGLE_MAPS_API_KEY у локальний .env. Дані OpenStreetMap залишаються доступними вище."
-            : "Google Maps тимчасово недоступний. Перевірте налаштування ключа, APIs та квоти; дані OpenStreetMap залишаються доступними вище.";
+            ? "Оглядовий маршрут Google Maps зараз не підключено; дані OpenStreetMap і посилання на мапу вище залишаються доступними."
+            : "Google Maps тимчасово недоступний. Дані OpenStreetMap залишаються доступними вище.";
         }
       }
 
@@ -2367,14 +2510,178 @@
       document.querySelector("#password-reset-confirm-form").addEventListener("submit", confirmPasswordReset);
       document.querySelector("#trip-search").addEventListener("input", renderTripsList);
       document.querySelector("#trip-status-filter").addEventListener("change", renderTripsList);
-      document.querySelector("#logout-button").addEventListener("click", async () => {
+      async function performLogout() {
+        const logoutButtons = [
+          document.querySelector("#logout-button"),
+          document.querySelector("#account-logout-button")
+        ].filter(Boolean);
+        logoutButtons.forEach((btn) => { btn.disabled = true; });
         try {
           const response = await apiFetch("/api/v1/auth/logout", {method: "POST"});
+          if (response.status === 401) {
+            requireLogin("Сеанс уже завершено. Увійдіть знову.");
+            return;
+          }
           if (!response.ok) throw new Error("Не вдалося завершити сеанс.");
-          sessionStorage.removeItem("tripplanner:activeJobId");
+          serviceBar.hidden = true;
+          serviceState.textContent = "";
+          delete serviceState.dataset.state;
           requireLogin("Ви вийшли з облікового запису.");
         } catch {
-          showAuthMessage("Не вдалося завершити сеанс. Перевірте з’єднання й повторіть спробу.", true);
+          serviceBar.hidden = false;
+          serviceState.dataset.state = "error";
+          serviceState.textContent =
+            "Не вдалося завершити сеанс. Перевірте з’єднання й повторіть спробу.";
+        } finally {
+          logoutButtons.forEach((btn) => { btn.disabled = false; });
+        }
+      }
+      function planningModeLabel(mode) {
+        return ({
+          mock: "Демо-довідник",
+          openai_compat: "Хмарний AI",
+          ollama: "Локальна Ollama"
+        })[mode] || mode;
+      }
+
+      function renderPlanningModeUI(statusMessage = "", isError = false) {
+        const availableModes = Array.isArray(planningModeState.available_modes)
+          ? planningModeState.available_modes
+          : ["mock"];
+        const currentMode = planningModeState.mode || "mock";
+        document.querySelectorAll("[data-planning-mode]").forEach((button) => {
+          const mode = button.dataset.planningMode;
+          const isAvailable = availableModes.includes(mode);
+          const isSelected = currentMode === mode;
+          button.disabled = !isAvailable;
+          button.setAttribute("aria-checked", String(isSelected));
+          const tag = button.querySelector("[data-mode-tag]");
+          if (tag) {
+            tag.textContent = isSelected
+              ? "Обрано"
+              : isAvailable
+                ? "Доступно"
+                : "Не підключено";
+          }
+        });
+        const badge = document.querySelector("#planning-mode-badge");
+        if (badge) {
+          badge.dataset.status = "completed";
+          badge.textContent = planningModeLabel(currentMode);
+        }
+        const previewMode = document.querySelector("#preview-planning-mode");
+        if (previewMode) {
+          const modelSuffix = planningModeState.model ? ` · ${planningModeState.model}` : "";
+          previewMode.textContent = `Режим: ${planningModeLabel(currentMode)}${modelSuffix}`;
+        }
+        const defaultHint = availableModes.length <= 1
+          ? "Зараз на сервері активний лише безкоштовний демо-довідник."
+          : "Вибір застосовується до нових подорожей і зберігається у вашому обліковому записі.";
+        const accountStatus = document.querySelector("#planning-mode-status");
+        if (accountStatus) {
+          accountStatus.textContent = statusMessage || defaultHint;
+          accountStatus.classList.toggle("error", isError);
+        }
+        const inlineHint = document.querySelector("#new-planning-mode-hint");
+        if (inlineHint) {
+          inlineHint.textContent = statusMessage || defaultHint;
+          inlineHint.classList.toggle("error", isError);
+        }
+        const adminBox = document.querySelector("#global-planning-mode-box");
+        if (adminBox) adminBox.hidden = !planningModeState.is_admin;
+      }
+
+      async function loadPlanningModeSettings() {
+        try {
+          const response = await apiFetch("/api/v1/settings/account-provider");
+          if (response.status === 401) {
+            requireLogin("Сеанс завершився. Увійдіть знову.");
+            return;
+          }
+          if (!response.ok) return;
+          planningModeState = await response.json();
+          renderPlanningModeUI();
+          if (currentStep === 3) renderReview();
+        } catch {
+          renderPlanningModeUI("Не вдалося оновити доступні режими планування.", true);
+        }
+      }
+
+      async function selectPlanningMode(mode) {
+        if (!mode || mode === planningModeState.mode) return;
+        const buttons = document.querySelectorAll("[data-planning-mode]");
+        buttons.forEach((button) => { button.disabled = true; });
+        renderPlanningModeUI(`Перемикаємо режим на «${planningModeLabel(mode)}»…`);
+        try {
+          const response = await apiFetch("/api/v1/settings/account-provider", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({mode})
+          });
+          if (response.status === 401) {
+            requireLogin("Сеанс завершився. Увійдіть знову.");
+            return;
+          }
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(body.error?.message || "Цей режим наразі недоступний на сервері.");
+          }
+          planningModeState = body;
+          renderPlanningModeUI(`Обрано режим «${planningModeLabel(planningModeState.mode)}».`);
+          if (currentStep === 3) renderReview();
+        } catch (error) {
+          renderPlanningModeUI(
+            error instanceof Error ? error.message : "Не вдалося змінити режим планування.",
+            true
+          );
+        }
+      }
+
+      document.querySelectorAll("[data-planning-mode-group]").forEach((group) => {
+        group.addEventListener("click", (event) => {
+          const button = event.target.closest("[data-planning-mode]");
+          if (!button || button.disabled) return;
+          void selectPlanningMode(button.dataset.planningMode);
+        });
+      });
+
+      document.querySelector("#apply-global-planning-mode").addEventListener("click", async () => {
+        const button = document.querySelector("#apply-global-planning-mode");
+        button.disabled = true;
+        try {
+          const response = await apiFetch("/api/v1/settings/provider", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({mode: planningModeState.mode})
+          });
+          if (response.status === 401) {
+            requireLogin("Сеанс завершився. Увійдіть знову.");
+            return;
+          }
+          if (!response.ok) throw new Error("Не вдалося оновити глобальний режим.");
+          renderPlanningModeUI(`Режим «${planningModeLabel(planningModeState.mode)}» збережено як глобальний за замовчуванням.`);
+        } catch (error) {
+          renderPlanningModeUI(
+            error instanceof Error ? error.message : "Не вдалося оновити глобальний режим.",
+            true
+          );
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      document.querySelector("#logout-button").addEventListener("click", performLogout);
+      document.querySelector("#account-logout-button").addEventListener("click", performLogout);
+      document.querySelector("#clear-saved-form-settings").addEventListener("click", () => {
+        const settingsStatus = document.querySelector("#account-settings-status");
+        settingsStatus.hidden = false;
+        try {
+          localStorage.removeItem(planSettingsStorageKey);
+          rememberSettings.checked = false;
+          rememberStatus.textContent = "За замовчуванням дані форми не зберігаються.";
+          settingsStatus.textContent = "Збережені поля форми очищено з цього браузера.";
+        } catch {
+          settingsStatus.textContent = "Браузер не дозволив очистити локальні налаштування.";
         }
       });
       const deleteAccountDialog = document.querySelector("#delete-account-dialog");

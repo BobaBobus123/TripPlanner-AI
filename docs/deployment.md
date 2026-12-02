@@ -36,7 +36,7 @@
 
    Для платного тарифу також задайте `OPENAI_COMPAT_FREE_TIER=false`, `INPUT_COST_PER_MILLION_TOKENS` і `OUTPUT_COST_PER_MILLION_TOKENS` за актуальними цінами саме обраної моделі. `OPENAI_COMPAT_FREE_TIER=true` допустимо лише за підтвердженого free-tier; не вгадуйте ціну. `LLM_PROVIDER=mock` дозволяє запустити без хмарного ключа, але тоді `/health` покаже demo/mock, а не live-провайдера. Згенеруйте `DEMO_TOKEN` локально через `python -c "import secrets; print(secrets.token_urlsafe(32))"` і збережіть його окремо від репозиторію.
 4. Не задавайте `CORS_ALLOWED_ORIGINS=*`. UI та API same-origin, тому залиште її порожньою; якщо інтеграція справді потребує CORS, укажіть лише конкретні HTTPS origins через кому.
-5. Запустіть deploy. Перевірте `/health` (доступний без токена), `/health/ready`, захист API без токена та повний mock smoke-сценарій із [scripts/smoke.py](../scripts/smoke.py). Увійдіть на `/login`, введіть DEMO_TOKEN і облікові дані. Render **Logs** отримує allowlisted JSON-події з `stdout`; ключі, email і сирі запити/відповіді не серіалізуються.
+5. Запустіть deploy. Перевірте `/health` (доступний без токена), `/health/ready`, захист API без токена та повний mock smoke-сценарій із [scripts/smoke.py](../scripts/smoke.py). Увійдіть на `/login`, введіть DEMO_TOKEN і облікові дані. Render **Logs** отримує allowlisted `INFO`/`ERROR` JSON-події з `stdout` (і `uvicorn` запускається з `--no-access-log`); ключі, email і сирі запити/відповіді не серіалізуються.
 
 `RUN_WORKER_IN_WEB=true` запускає worker у тому самому Python-процесі, тому на Render Free достатньо одного Web Service. Не запускайте додатковий worker на тих самих завданнях, якщо конфігурація це не передбачає. Схема PostgreSQL та provider mode ініціалізуються ідемпотентно при кожному старті. Після втрати worker lease незавершена задача переходить у `interrupted`; автоматичного платного повтору немає.
 
@@ -57,7 +57,7 @@ $env:DEMO_TOKEN = "<з Render Environment>"
 python scripts\smoke.py https://<ім’я-сервісу>.onrender.com
 ```
 
-Smoke використовує mock-провайдера для свого тимчасового акаунта, тому не витрачає live-токени. Він перевіряє `/health`, відмову на захищеному API, авторизацію, mock job до термінального стану та контрольований `422`. Якщо worker вимкнений, БД недоступна або застосунок не готовий, smoke завершується ненульовим кодом.
+Smoke використовує mock-провайдера для свого тимчасового акаунта (і безкоштовні режими `mock`/`ollama` не витрачають `DAILY_BUDGET_USD`), тому не витрачає live-токени. Він перевіряє `/health`, `/health/ready`, відмову на захищеному API, авторизацію, mock job до термінального стану, експорт Markdown/JSON та контрольований `422`. Якщо worker вимкнений, БД недоступна або застосунок не готовий, smoke завершується ненульовим кодом.
 
 Перед новим deploy перевірте Render Logs і `/health/ready`. Для rollback оберіть останній успішний deploy у Render **Events/Deploys** і виконайте **Rollback**. Rollback коду не відновлює попередній стан БД; схеми мають залишатися сумісними, а перед зміною схеми потрібна окрема резервна копія. Після rollback ще раз перевірте health і smoke.
 
