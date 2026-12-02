@@ -333,6 +333,8 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path.startswith("/assets/"):
+            response.headers.setdefault("Cache-Control", "no-cache, must-revalidate")
         return response
 
     @app.exception_handler(RequestValidationError)

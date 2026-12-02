@@ -133,10 +133,12 @@ def test_page_serves_dashboard_without_provider_controls() -> None:
         response = client.get("/assets/css/styles.css")
 
     assert page.status_code == 200
-    assert 'href="/assets/css/styles.css"' in page.text
+    assert 'href="/assets/css/styles.css?v=' in page.text
     assert 'id="theme-toggle"' in page.text
     assert 'id="workspace-pages"' in page.text
-    assert 'await import("/assets/js/app.js")' in page.text
+    assert 'await import("/assets/js/app.js?v=' in page.text
+    assert page.headers["cache-control"] == "no-store"
+    assert "no-cache" in response.headers["cache-control"]
     assert auth_page.status_code == 200
     assert 'id="login-form"' in auth_page.text
     assert dashboard_page.status_code == 200
@@ -931,6 +933,8 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "sourceLabels" in app_script
     assert "trip-origin-pill" in app_script
     assert "innerHTML" not in page.text
+    assert 'id="toast-region"' in page.text
+    assert 'data-quick-idea="lviv"' in dashboard_markup
     assert "Маршрут — це рекомендації." in new_trip_markup
     assert "планувальник пропонує маршрут" not in new_trip_markup
     assert 'id="provider-mode"' not in dashboard_markup
@@ -962,12 +966,16 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert ".env" not in new_trip_markup
     assert "планувальник пропонує маршрут" not in dashboard_markup
     assert 'list="destination-options"' in new_trip_markup
-    assert 'id="preview-planning-mode"' in new_trip_markup
     assert 'data-planning-mode-group' in new_trip_markup
+    assert 'data-select-cards="travel-style"' in new_trip_markup
+    assert 'data-select-cards="accommodation-type"' in new_trip_markup
     assert 'id="budget-summary"' in new_trip_markup
-    assert 'id="preview-destination"' in new_trip_markup
+    assert 'id="preview-destination"' not in new_trip_markup
     assert 'id="travel-style" name="travel_style"' in new_trip_markup
     assert 'id="accommodation-type" name="accommodation_type"' in new_trip_markup
+    assert "day-tabs" in app_script
+    assert "activity-visited-toggle" in app_script
+    assert "showToast" in app_script
     assert 'data-preference-field="interests"' in new_trip_markup
     assert 'id="google-maps-info"' in detail_markup
     assert "X-Owner-ID" not in page.text
