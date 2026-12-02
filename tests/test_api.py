@@ -707,6 +707,7 @@ def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypa
         revisions = client.get(f"/api/v1/jobs/{job_id}/revisions")
         markdown = client.get(f"/api/v1/jobs/{job_id}/export?format=markdown")
         json_export = client.get(f"/api/v1/jobs/{job_id}/export?format=json")
+        ics_export = client.get(f"/api/v1/jobs/{job_id}/export?format=ics")
         variant = client.post(
             f"/api/v1/jobs/{job_id}/variants",
             headers={"X-CSRF-Token": csrf, "Idempotency-Key": "variant-1"},
@@ -725,6 +726,13 @@ def test_plan_edits_are_versioned_validated_exportable_and_owner_scoped(monkeypa
         assert "Збережена користувачем примітка" in markdown.text
         assert json.loads(json_export.text)["version"] == 2
         assert "attachment;" in markdown.headers["content-disposition"]
+        assert ics_export.status_code == 200
+        assert "text/calendar" in ics_export.headers["content-type"]
+        assert ".ics" in ics_export.headers["content-disposition"]
+        assert "BEGIN:VCALENDAR" in ics_export.text
+        assert "BEGIN:VEVENT" in ics_export.text
+        assert "SUMMARY:" in ics_export.text
+        assert "Збережена користувачем примітка" in ics_export.text
         assert variant.status_code == 202
         assert variant.json()["job"]["id"] != job_id
         assert variant_retry.status_code == 202
@@ -976,6 +984,13 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     assert "day-tabs" in app_script
     assert "activity-visited-toggle" in app_script
     assert "showToast" in app_script
+    assert "city-guide-banner" in app_script
+    assert "holiday-notice" in app_script
+    assert "plan-map-canvas" in app_script
+    assert "packing-card" in app_script
+    assert "Календар (.ics)" in app_script
+    assert "Для месенджера" in app_script
+    assert "leaflet" in page.text.lower()
     assert 'data-preference-field="interests"' in new_trip_markup
     assert 'id="google-maps-info"' in detail_markup
     assert "X-Owner-ID" not in page.text

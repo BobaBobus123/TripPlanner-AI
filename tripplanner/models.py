@@ -206,6 +206,9 @@ class WeatherDay(StrictModel):
     temperature_max: float | None = Field(default=None, ge=-90, le=70)
     precipitation_probability: int | None = Field(default=None, ge=0, le=100)
     weather_code: int | None = Field(default=None, ge=0, le=99)
+    sunrise: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    sunset: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    uv_index_max: float | None = Field(default=None, ge=0, le=25)
 
     @model_validator(mode="after")
     def validate_temperature_range(self) -> "WeatherDay":
@@ -241,7 +244,35 @@ class CurrencyConversion(StrictModel):
     amount: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     rate: Decimal = Field(gt=0, max_digits=14, decimal_places=8)
     effective_date: date
-    source: Literal["Frankfurter", "identity"] = "Frankfurter"
+    source: Literal["Frankfurter", "NBU", "identity"] = "Frankfurter"
+
+
+class PublicHoliday(StrictModel):
+    date: date
+    local_name: str = Field(min_length=1, max_length=140)
+    name: str = Field(min_length=1, max_length=140)
+
+
+class CountryGuide(StrictModel):
+    name: str | None = Field(default=None, max_length=120)
+    languages: list[str] = Field(default_factory=list, max_length=8)
+    timezones: list[str] = Field(default_factory=list, max_length=8)
+    calling_code: str | None = Field(default=None, max_length=20)
+    driving_side: Literal["left", "right"] | None = None
+
+
+class CitySummary(StrictModel):
+    title: str = Field(min_length=1, max_length=140)
+    extract: str = Field(min_length=1, max_length=500)
+    image_url: str | None = Field(default=None, max_length=500)
+    page_url: str | None = Field(default=None, max_length=500)
+
+
+class WalkingEstimate(StrictModel):
+    distance_meters: int = Field(ge=0)
+    duration_seconds: int = Field(ge=0)
+    stops: int = Field(ge=2, le=10)
+    source: Literal["OSRM"] = "OSRM"
 
 
 class LivePlace(StrictModel):
@@ -261,6 +292,10 @@ class LiveTravelInfo(StrictModel):
     budget_conversion: CurrencyConversion | None = None
     weather: list[WeatherDay] = Field(default_factory=list)
     climate_summary: ClimateSummary | None = None
+    holidays: list[PublicHoliday] = Field(default_factory=list)
+    country_info: CountryGuide | None = None
+    city_summary: CitySummary | None = None
+    walking_estimate: WalkingEstimate | None = None
     attractions: list[LivePlace] = Field(default_factory=list)
     accommodations: list[LivePlace] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)

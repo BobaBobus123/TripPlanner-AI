@@ -1907,6 +1907,16 @@
           `≈ ${formatAmount(Number(plan.budget) / travelerCount)} ${plan.currency}`
         );
         overview.append(facts);
+        if (plan.live_info?.walking_estimate) {
+          const walk = plan.live_info.walking_estimate;
+          const km = (walk.distance_meters / 1000).toLocaleString("uk-UA", {maximumFractionDigits: 1});
+          const minutes = Math.max(1, Math.round(walk.duration_seconds / 60));
+          const walkNote = document.createElement("p");
+          walkNote.className = "plan-origin";
+          walkNote.textContent =
+            `Орієнтовна піша прогулянка по ${walk.stops} основних точках (OSRM): ~${km} км · ~${minutes} хв`;
+          overview.append(walkNote);
+        }
         if (plan.origin) {
           const origin = document.createElement("p");
           origin.className = "plan-origin";
@@ -2040,12 +2050,37 @@
         jsonLink.className = "button secondary small";
         jsonLink.href = `/api/v1/jobs/${encodeURIComponent(jobId)}/export?format=json`;
         jsonLink.textContent = "JSON";
+        const icsLink = document.createElement("a");
+        icsLink.className = "button secondary small";
+        icsLink.href = `/api/v1/jobs/${encodeURIComponent(jobId)}/export?format=ics`;
+        icsLink.textContent = "Календар (.ics)";
+        const messengerButton = document.createElement("button");
+        messengerButton.type = "button";
+        messengerButton.className = "button secondary small";
+        messengerButton.textContent = "Для месенджера";
+        messengerButton.addEventListener("click", async () => {
+          const compactLines = [
+            `Маршрут: ${plan.destination} (${plan.start_date} — ${plan.end_date})`,
+            `Бюджет: ${formatAmount(Number(plan.budget))} ${plan.currency}`,
+            "",
+            ...plan.days.map((day, idx) => {
+              const stops = day.activities.map(placeName).join(" → ");
+              return `День ${idx + 1} (${day.date}): ${stops}`;
+            })
+          ];
+          try {
+            await navigator.clipboard.writeText(compactLines.join("\n"));
+            showToast("Короткий маршрут для чату скопійовано.");
+          } catch {
+            showToast("Не вдалося скопіювати текст.", true);
+          }
+        });
         const printButton = document.createElement("button");
         printButton.type = "button";
         printButton.className = "button secondary small";
         printButton.textContent = "Друкувати";
         printButton.addEventListener("click", () => window.print());
-        actions.append(editButton, variantButton, historyButton, copyButton, markdownLink, jsonLink, printButton);
+        actions.append(editButton, variantButton, historyButton, copyButton, messengerButton, markdownLink, jsonLink, icsLink, printButton);
         const variantNote = document.createElement("p");
         variantNote.className = "hint variant-note";
         variantNote.textContent =
@@ -2145,6 +2180,20 @@
             detailsContent.append(note);
             hasDetails = true;
           }
+          if (live.country_info) {
+            const c = live.country_info;
+            const infoParts = [];
+            if (c.name) infoParts.push(`Країна: ${c.name}`);
+            if (c.languages?.length) infoParts.push(`Мови: ${c.languages.join(", ")}`);
+            if (c.timezones?.length) infoParts.push(`Часові пояси: ${c.timezones.join(", ")}`);
+            if (c.calling_code) infoParts.push(`Телефонний код: ${c.calling_code}`);
+            if (c.driving_side) {
+              infoParts.push(`Рух: ${c.driving_side === "left" ? "лівосторонній" : "правосторонній"}`);
+            }
+            if (infoParts.length) {
+              addDetailList("Довідка про країну", infoParts);
+            }
+          }
           if (live.sources && live.sources.length) {
             const note = document.createElement("p");
             note.textContent = `Джерела довідкових даних: ${live.sources.join(", ")}.`;
@@ -2161,6 +2210,125 @@
             + ". Це частки бюджету, а не фактичні ціни.";
           detailsContent.append(budgets);
           hasDetails = true;
+        }
+
+        if (plan.live_info?.city_summary) {
+          const summary = plan.live_info.city_summary;
+          const banner = document.createElement("section");
+          banner.className = "city-guide-banner";
+          banner.setAttribute("aria-label", "Довідка про напрямок");
+          if (summary.image_url && summary.image_url.startsWith("https://")) {
+            const img = document.createElement("img");
+            img.className = "city-guide-thumb";
+            img.src = summary.image_url;
+            img.alt = summary.title;
+            img.loading = "lazy";
+            banner.append(img);
+          }
+          const body = document.createElement("div");
+          body.className = "city-guide-copy";
+          const titleEl = document.createElement("h3");
+          titleEl.textContent = summary.title;
+          const textEl = document.createElement("p");
+          textEl.textContent = summary.extract;
+          body.append(titleEl, textEl);
+          if (summary.page_url && summary.page_url.startsWith("https://")) {
+            const wikiLink = document.createElement("a");
+            wikiLink.className = "text-link";
+            wikiLink.href = summary.page_url;
+            wikiLink.target = "_blank";
+            wikiLink.rel = "noopener noreferrer";
+            wikiLink.textContent = "Читати у Wikipedia ↗";
+            body.append(wikiLink);
+          }
+          banner.append(body);
+          target.append(banner);
+        }
+
+        if (plan.live_info?.holidays?.length) {
+          const holidayNotice = document.createElement("div");
+          holidayNotice.className = "holiday-notice";
+          holidayNotice.setAttribute("role", "note");
+          const heading = document.createElement("strong");
+          heading.textContent = "Державні свята у дати вашої поїздки:";
+          const list = document.createElement("p");
+          list.textContent = plan.live_info.holidays
+            .map((h) => `${h.date} — ${h.local_name}`)
+            .join(" · ")
+            + ". Музеї та заклади можуть працювати за святковим графіком.";
+          holidayNotice.append(heading, list);
+          target.append(holidayNotice);
+        }
+
+        const coordsByPlace = new Map(
+          (plan.live_info?.attractions || [])
+            .filter((p) => typeof p.latitude === "number" && typeof p.longitude === "number")
+            .map((p) => [p.name.toLocaleLowerCase("uk-UA"), [p.latitude, p.longitude, p.name]])
+        );
+        let interactiveMapSection = null;
+        let updateMapForDay = () => {};
+        const hasDestinationCoords =
+          typeof plan.live_info?.latitude === "number"
+          && typeof plan.live_info?.longitude === "number";
+        if (typeof window.L === "object" && window.L !== null && (hasDestinationCoords || coordsByPlace.size > 0)) {
+          interactiveMapSection = document.createElement("section");
+          interactiveMapSection.className = "plan-map-card";
+          interactiveMapSection.setAttribute("aria-label", "Інтерактивна мапа маршруту");
+          const mapHeader = document.createElement("div");
+          mapHeader.className = "plan-map-header";
+          const mapTitle = document.createElement("h3");
+          mapTitle.textContent = "Інтерактивна мапа точок";
+          const mapHint = document.createElement("span");
+          mapHint.className = "hint";
+          mapHint.textContent = "OpenStreetMap · перемикайте дні нижче";
+          mapHeader.append(mapTitle, mapHint);
+          const mapCanvas = document.createElement("div");
+          mapCanvas.className = "plan-map-canvas";
+          interactiveMapSection.append(mapHeader, mapCanvas);
+          target.append(interactiveMapSection);
+
+          const center = hasDestinationCoords
+            ? [plan.live_info.latitude, plan.live_info.longitude]
+            : Array.from(coordsByPlace.values())[0].slice(0, 2);
+          const leafletMap = window.L.map(mapCanvas, {scrollWheelZoom: false}).setView(center, 13);
+          window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "© OpenStreetMap contributors",
+            maxZoom: 18
+          }).addTo(leafletMap);
+          const mapLayer = window.L.layerGroup().addTo(leafletMap);
+
+          updateMapForDay = (selectedKey) => {
+            mapLayer.clearLayers();
+            const daysSubset = selectedKey === "all"
+              ? plan.days
+              : [plan.days[Number(selectedKey)]].filter(Boolean);
+            const points = [];
+            daysSubset.forEach((day) => {
+              day.activities.forEach((activity) => {
+                const match = coordsByPlace.get(placeName(activity).toLocaleLowerCase("uk-UA"));
+                if (match) points.push(match);
+              });
+            });
+            if (!points.length && coordsByPlace.size) {
+              Array.from(coordsByPlace.values()).slice(0, 8).forEach((entry) => points.push(entry));
+            }
+            const latLngs = [];
+            points.forEach(([lat, lon, label], idx) => {
+              const marker = window.L.marker([lat, lon]).addTo(mapLayer);
+              marker.bindPopup(`${idx + 1}. ${label}`);
+              latLngs.push([lat, lon]);
+            });
+            if (latLngs.length >= 2) {
+              window.L.polyline(latLngs, {color: "#146c53", weight: 3, dashArray: "6 6"}).addTo(mapLayer);
+            }
+            if (latLngs.length) {
+              leafletMap.fitBounds(window.L.latLngBounds(latLngs), {padding: [28, 28], maxZoom: 15});
+            } else {
+              leafletMap.setView(center, 13);
+            }
+            window.setTimeout(() => leafletMap.invalidateSize(), 60);
+          };
+          window.setTimeout(() => updateMapForDay("all"), 0);
         }
 
         const visitedStorageKey = `tripplanner:visited:${jobId}`;
@@ -2200,6 +2368,7 @@
           dayCards.forEach((card, index) => {
             card.hidden = selectedKey !== "all" && selectedKey !== String(index);
           });
+          updateMapForDay(selectedKey);
         };
 
         if (plan.days.length > 1) {
@@ -2257,7 +2426,13 @@
             const rain = weather.precipitation_probability !== null
               ? ` · опади ${weather.precipitation_probability}%`
               : "";
-            weatherLine.append(document.createTextNode(`${condition} · ${temperature}${rain}`));
+            const astro = weather.sunrise && weather.sunset
+              ? ` · ${weather.sunrise}–${weather.sunset}`
+              : "";
+            const uv = weather.uv_index_max !== null && weather.uv_index_max !== undefined
+              ? ` · UV ${weather.uv_index_max}`
+              : "";
+            weatherLine.append(document.createTextNode(`${condition} · ${temperature}${rain}${astro}${uv}`));
           } else {
             weatherLine.textContent = "Прогноз на цей день поки недоступний";
           }
@@ -2361,12 +2536,86 @@
           details.append(detailsSummary, detailsContent);
           target.append(details);
         }
+
+        const packingSection = document.createElement("details");
+        packingSection.className = "plan-details packing-card";
+        const packingSummary = document.createElement("summary");
+        packingSummary.textContent = "Чеклист речей у дорогу";
+        const packingBody = document.createElement("div");
+        packingBody.className = "plan-details-content";
+        const packingItems = buildPackingItems(plan);
+        const packingStorageKey = `tripplanner:packing:${jobId}`;
+        let packedSet = new Set();
+        try {
+          const savedPacking = JSON.parse(localStorage.getItem(packingStorageKey) || "[]");
+          if (Array.isArray(savedPacking)) {
+            packedSet = new Set(savedPacking.filter((v) => typeof v === "string"));
+          }
+        } catch {
+          packedSet = new Set();
+        }
+        const packingList = document.createElement("ul");
+        packingList.className = "packing-list";
+        for (const itemText of packingItems) {
+          const li = document.createElement("li");
+          const label = document.createElement("label");
+          label.className = "packing-item";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = packedSet.has(itemText);
+          checkbox.addEventListener("change", () => {
+            if (checkbox.checked) packedSet.add(itemText);
+            else packedSet.delete(itemText);
+            try {
+              localStorage.setItem(packingStorageKey, JSON.stringify(Array.from(packedSet)));
+            } catch {
+              // Ignore storage quota errors
+            }
+          });
+          const textNode = document.createElement("span");
+          textNode.textContent = itemText;
+          label.append(checkbox, textNode);
+          li.append(label);
+          packingList.append(li);
+        }
+        packingBody.append(packingList);
+        packingSection.append(packingSummary, packingBody);
+        target.append(packingSection);
+
         const newPlan = document.createElement("a");
         newPlan.className = "button secondary small";
         newPlan.href = "/new";
         newPlan.dataset.nav = "";
         newPlan.textContent = "Створити новий маршрут";
         target.append(newPlan);
+      }
+
+      function buildPackingItems(plan) {
+        const items = [
+          "Паспорт / документи та копії бронювань",
+          "Зарядний пристрій і кабель для смартфона",
+          "Базова аптечка та пластирі для прогулянок",
+          "Зручне взуття для ходьби"
+        ];
+        if (plan.days.length >= 4) items.push("Павербанк для навігації протягом дня");
+        const weatherList = plan.live_info?.weather || [];
+        const climate = plan.live_info?.climate_summary;
+        const hasRain = weatherList.some(
+          (day) => (day.precipitation_probability ?? 0) >= 40
+            || [51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99].includes(day.weather_code)
+        );
+        const hasCold = weatherList.some((day) => (day.temperature_min ?? 99) <= 9)
+          || (climate && climate.average_temperature_min <= 9);
+        const hasWarm = weatherList.some((day) => (day.temperature_max ?? -99) >= 24)
+          || (climate && climate.average_temperature_max >= 24);
+        const hasHighUv = weatherList.some((day) => (day.uv_index_max ?? 0) >= 6);
+        if (hasRain) items.push("Парасоля або легкий дощовик");
+        if (hasCold) items.push("Тепла куртка, шарф і термошар");
+        if (hasWarm || hasHighUv) items.push("Сонцезахисні окуляри, крем SPF і головний убір");
+        if (plan.live_info?.country_code && plan.live_info.country_code !== "UA") {
+          items.push("Банківська картка / резервна готівка та роумінг або eSIM");
+        }
+        return items;
       }
 
       function renderPlanEditor(plan, jobId, actions) {
