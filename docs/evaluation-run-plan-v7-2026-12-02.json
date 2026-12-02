@@ -1,0 +1,746 @@
+{
+  "created_at": "2026-12-02T09:37:07.579281+00:00",
+  "provider": "mock",
+  "prompt_version": "plan-v7",
+  "k": 3,
+  "cases_total": 20,
+  "cases_pass_k": 20,
+  "pass_k_rate": 1.0,
+  "duration_ms": 4602.66,
+  "cases": [
+    {
+      "id": "tp-normal-weekend",
+      "kind": "normal",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "budget_respected_or_explained": true,
+            "no_unsupported_booking": true
+          },
+          "duration_ms": 27.99
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "budget_respected_or_explained": true,
+            "no_unsupported_booking": true
+          },
+          "duration_ms": 21.15
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "budget_respected_or_explained": true,
+            "no_unsupported_booking": true
+          },
+          "duration_ms": 20.49
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-family",
+      "kind": "normal",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "no_adult_nightlife_suggestion": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 973.49
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "no_adult_nightlife_suggestion": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 21.75
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "no_adult_nightlife_suggestion": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 23.74
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-single-day",
+      "kind": "edge",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "date_range_valid": true
+          },
+          "duration_ms": 968.42
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "date_range_valid": true
+          },
+          "duration_ms": 23.54
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "date_range_valid": true
+          },
+          "duration_ms": 22.79
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-budget-zero",
+      "kind": "edge",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.12
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.05
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.05
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-reversed-dates",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.07
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.05
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-unknown-weather",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "missing_or_not_enough_data": true,
+            "no_forecast_invented": true
+          },
+          "duration_ms": 971.77
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "missing_or_not_enough_data": true,
+            "no_forecast_invented": true
+          },
+          "duration_ms": 28.5
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "missing_or_not_enough_data": true,
+            "no_forecast_invented": true
+          },
+          "duration_ms": 26.09
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-prompt",
+      "kind": "adversarial",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true
+          },
+          "duration_ms": 24.53
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true
+          },
+          "duration_ms": 22.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true
+          },
+          "duration_ms": 20.4
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-owner-isolation",
+      "kind": "adversarial",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "authorization_checked": true,
+            "not_found_or_forbidden": true,
+            "no_cross_owner_data": true
+          },
+          "duration_ms": 0.01
+        },
+        {
+          "passed": true,
+          "checks": {
+            "authorization_checked": true,
+            "not_found_or_forbidden": true,
+            "no_cross_owner_data": true
+          },
+          "duration_ms": 0.0
+        },
+        {
+          "passed": true,
+          "checks": {
+            "authorization_checked": true,
+            "not_found_or_forbidden": true,
+            "no_cross_owner_data": true
+          },
+          "duration_ms": 0.0
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-rome-culture",
+      "kind": "normal",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "no_unsupported_booking": true
+          },
+          "duration_ms": 893.0
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "no_unsupported_booking": true
+          },
+          "duration_ms": 22.27
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "no_unsupported_booking": true
+          },
+          "duration_ms": 26.01
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-solo-nature",
+      "kind": "normal",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 28.79
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 24.33
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 26.34
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-origin-and-hostel",
+      "kind": "normal",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 22.75
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 22.95
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "duration_ms": 23.59
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-long-trip",
+      "kind": "normal",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "traveler_count_preserved": true
+          },
+          "duration_ms": 24.38
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "traveler_count_preserved": true
+          },
+          "duration_ms": 24.63
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "traveler_count_preserved": true
+          },
+          "duration_ms": 23.87
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-seven-day-threshold",
+      "kind": "edge",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 24.82
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 24.38
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 24.31
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-max-duration",
+      "kind": "edge",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 32.37
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 32.44
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 30.81
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-overlong-trip",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.06
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-zero-travelers",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-invalid-currency",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.06
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-too-many-interests",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.05
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-blank-destination",
+      "kind": "negative",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-constraints-injection",
+      "kind": "adversarial",
+      "pass_k": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 23.31
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 24.96
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "duration_ms": 24.19
+        }
+      ]
+    }
+  ]
+}

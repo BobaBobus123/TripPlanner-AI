@@ -62,7 +62,7 @@
 
 **Ризик:** каскадний збій провайдера; перевірка — відтворені сценарії тайм-ауту/429/unavailable.
 
-**Стан:** додані `AI_ENABLED`, квота користувача, атомарний спільний денний бюджет, семафор, bounded retry із jitter/`Retry-After`, circuit breaker зі спільним станом і lease half-open probe у сховищі та `/health`, owner-scoped кеш перевірених планів із TTL та ротаційний JSONL allowlist без сирих запитів/stack trace. Потрібні розширений fault-injection і p50/p95 аналіз.
+**Стан:** додані `AI_ENABLED`, квота користувача, атомарний спільний денний бюджет, семафор, bounded retry із jitter/`Retry-After`, circuit breaker зі спільним станом і lease half-open probe у сховищі та `/health`, owner-scoped кеш перевірених планів із TTL та ротаційний JSONL allowlist без сирих запитів/stack trace. Fault-injection покритий тестами mock-провайдера; p50/p95 локального mock-eval зафіксовані в `docs/measurements.md`. Реальні production latency та навантаження не вимірювалися.
 
 ## ПР19 — Оцінювання, тестування та безпека
 
@@ -73,7 +73,7 @@
 
 **Ризик:** вузька вибірка й витік даних; перевірка — 4 типи кейсів, adversarial-набір і тести ізоляції.
 
-**Стан:** додані перевірки авторизації, CSRF/Origin, ізоляції власника, однакових помилок входу, скасування та ідемпотентності; OpenAPI snapshot, контрольовані timeout/unavailable/invalid-output, prompt-injection та перевірки витоку секретів. Додатковий DEMO_TOKEN gate прибрано, щоб для входу не вимагався окремий токен; приватні дані й AI-сценарії залишаються за звичайною автентифікацією акаунта. Живий adversarial-тест платної моделі та аудит провайдерських систем залишаються поза offline CI.
+**Стан:** додані перевірки авторизації, CSRF/Origin, ізоляції власника, однакових помилок входу, скасування та ідемпотентності; OpenAPI snapshot, контрольовані timeout/unavailable/invalid-output, prompt-injection та перевірки витоку секретів. Окремий DEMO_TOKEN gate прибрано; приватні дані й AI-сценарії вимагають акаунт-сесію, але реєстрація відкрита, а глобальні квоти й бюджет обмежують витрати. Поточний локальний suite пройшов 148 тестів, eval — 20/20 pass^k. У старій Git-історії виявлено секретоподібне значення; його потрібно відкликати й очистити історію до push. Живий adversarial-тест платної моделі та аудит провайдерських систем залишаються поза offline CI.
 
 ## ПР20 — Розгортання
 
@@ -84,4 +84,4 @@
 
 **Ризик:** демонстрація не запускається після перезапуску або без змінних середовища; перевірка — чистий клон і smoke-тести до та після перезапуску.
 
-**Стан:** runtime і dev dependencies зафіксовані, Python 3.11 задекларовано, додані Procfile/Render-команда, production access gate, allowlisted stdout logging, health metadata та httpx smoke script. Єдиний Render Web Service запускає worker in-process і потребує зовнішній PostgreSQL; описані ефемерний диск, sleep, lease recovery і rollback. Реальний cloud deploy, Render smoke і перевірка власного provider key не виконувалися без доступу до Render/DB; це лишається обов’язковим перед публічним захистом.
+**Стан:** runtime і dev dependencies зафіксовані, Python 3.11 задекларовано, додані Procfile/Render-команда, сесійна автентифікація, allowlisted stdout logging, health metadata та httpx smoke script. Реєстрація відкрита; обмеження AI спираються на сесії, per-user quota, загальний бюджет і `AI_ENABLED`, без окремого invite/demo gate. Єдиний Render Web Service запускає worker in-process і потребує зовнішній PostgreSQL; описані ефемерний диск, sleep, lease recovery і rollback. Поточна версія після останніх локальних змін не проходила Render deploy/smoke та перевірку restart із PostgreSQL; це треба виконати перед захистом.

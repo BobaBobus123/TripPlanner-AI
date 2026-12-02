@@ -15,6 +15,7 @@
 - [Архітектура](docs/architecture.md)
 - [Надійність і відмовостійкість](docs/reliability.md)
 - [Оцінювання та eval-кейси](docs/evaluation.md)
+- [Останній звіт оцінювання](docs/evaluation-report.md)
 - [Контракт API](docs/api.md)
 - [OpenAPI snapshot](docs/openapi.json)
 - [Розгортання](docs/deployment.md)
