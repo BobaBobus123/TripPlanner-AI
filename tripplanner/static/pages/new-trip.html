@@ -5,7 +5,10 @@
                   <p class="hint">Маршрут — це рекомендації. Квитки й житло не бронюються, ціни потрібно перевірити.</p>
                 </div>
                 <div class="planning-mode-inline" aria-label="Режим планування">
-                  <span class="planning-mode-inline-label">Режим планування</span>
+                  <span class="planning-mode-inline-label">
+                    Режим планування
+                    <button type="button" class="inline-tip" aria-label="Пояснення режимів планування" data-tip="Демо-довідник працює миттєво без AI; Хмарний AI підбирає персональний маршрут за 10–25 с; Ollama запускається локально на вашому ПК.">?</button>
+                  </span>
                   <div class="mode-segmented" role="radiogroup" aria-label="Вибір режиму планування" data-planning-mode-group>
                     <button type="button" class="mode-segment" role="radio" aria-checked="false" data-planning-mode="mock">Демо-довідник</button>
                     <button type="button" class="mode-segment" role="radio" aria-checked="false" data-planning-mode="openai_compat">Хмарний AI</button>
@@ -56,7 +59,10 @@
                         <input id="start-date" name="start_date" type="date" required>
                       </div>
                       <div class="field">
-                        <label for="end-date">Дата завершення</label>
+                        <label for="end-date">
+                          Дата завершення
+                          <button type="button" class="inline-tip" aria-label="Пояснення правил тривалості" data-tip="Поїздки 1–7 днів отримують 3 активності на день; 8–31 день — 2 спокійні активності на день. Прогноз погоди доступний на найближчі 16 днів.">?</button>
+                        </label>
                         <input id="end-date" name="end_date" type="date" required aria-describedby="date-help">
                         <p class="hint" id="date-help">До 31 дня. Прогноз погоди зазвичай доступний лише на найближчі 16 днів.</p>
                         <div class="date-shortcuts" role="group" aria-label="Швидко вибрати тривалість подорожі">
@@ -67,7 +73,10 @@
                         </div>
                       </div>
                       <div class="field">
-                        <label for="budget">Бюджет подорожі</label>
+                        <label for="budget">
+                          Бюджет подорожі
+                          <button type="button" class="inline-tip" aria-label="Як рахується бюджет" data-tip="Сервіс ділить загальну суму порівну на денні ліміти витрат і показує довідковий курс. Актуальні ціни квитків і готелів не підключені й не вигадуються.">?</button>
+                        </label>
                         <input id="budget" name="budget" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" placeholder="Наприклад: 1200" required aria-describedby="budget-help budget-summary">
                         <p class="hint" id="budget-help">Загальна сума на всіх мандрівників. Бронювання та актуальні ціни ще не підключені.</p>
                         <p class="hint budget-summary" id="budget-summary" aria-live="polite"></p>
@@ -215,6 +224,10 @@
                     <h3 id="review-title" tabindex="-1">3. Перевірте дані</h3>
                     <p class="hint">Переконайтеся, що все правильно. Після створення план буде збережено в «Моїх подорожах».</p>
                     <dl class="review" id="review"></dl>
+                    <div class="callout-tip" role="note">
+                      <strong>Що відбудеться після натискання?</strong>
+                      <p>Сервіс збере перевірені місця, погоду та курс валют, згенерує план і перевірить його структуру. Для «Хмарного AI» це зазвичай триває 10–25 секунд; сторінку можна безпечно оновити або скасувати задачу будь-якої миті.</p>
+                    </div>
                     <div class="actions">
                       <button type="button" class="button secondary" data-back>Назад: побажання</button>
                       <button type="submit" class="button create-button">Створити план</button>

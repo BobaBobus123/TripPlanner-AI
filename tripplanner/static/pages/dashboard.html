@@ -8,6 +8,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                     <span>Спланувати подорож</span>
                   </a>
+                  <button type="button" class="button ghost-light hero-help-cta" data-open-help-guide>Як користуватися?</button>
                 </div>
                 <div class="welcome-art" aria-hidden="true">
                   <svg class="welcome-route-svg" viewBox="0 0 220 220" fill="none">
@@ -22,6 +23,41 @@
                   </span>
                 </div>
               </div>
+
+              <section class="onboarding-strip" id="dashboard-onboarding-guide" aria-labelledby="onboarding-guide-title">
+                <div class="onboarding-strip-head">
+                  <div>
+                    <p class="eyebrow">ШВИДКИЙ СТАРТ</p>
+                    <h2 id="onboarding-guide-title">Як працює TripPlanner AI за 4 кроки</h2>
+                  </div>
+                  <div class="onboarding-strip-actions">
+                    <button type="button" class="text-link button-link" data-open-help-guide>Детальна інструкція</button>
+                    <button type="button" class="button secondary small" id="dismiss-onboarding-guide" aria-label="Сховати підказку швидкого старту">Сховати</button>
+                  </div>
+                </div>
+                <ol class="onboarding-steps">
+                  <li>
+                    <span class="onboarding-step-num">1</span>
+                    <strong>Місто і дати</strong>
+                    <p>Оберіть напрямок, тривалість (1–31 день) і загальний бюджет на всю групу.</p>
+                  </li>
+                  <li>
+                    <span class="onboarding-step-num">2</span>
+                    <strong>Інтереси та темп</strong>
+                    <p>Додайте улюблені теми в один клік або вкажіть обмеження (наприклад, поїздка з дітьми).</p>
+                  </li>
+                  <li>
+                    <span class="onboarding-step-num">3</span>
+                    <strong>План із перевіркою</strong>
+                    <p>Система додає погоду, курс валют, мапу й перевіряє кожну локацію перед показом.</p>
+                  </li>
+                  <li>
+                    <span class="onboarding-step-num">4</span>
+                    <strong>Правки й експорт</strong>
+                    <p>Редагуйте будь-який день, повертайте попередні версії та завантажуйте план у .ics або Markdown.</p>
+                  </li>
+                </ol>
+              </section>
 
               <div class="stats-grid" aria-label="Підсумок подорожей">
                 <article class="stat-card">
@@ -54,7 +90,11 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="24" height="24"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" fill="currentColor" stroke="none"/></svg>
                 </span>
                 <h3>Тут з’явиться ваша перша подорож</h3>
-                <p>Додайте напрямок, дати й побажання — решту можна спокійно перевірити перед створенням плану.</p>
+                <p>Додайте напрямок, дати й побажання — або оберіть одну з готових ідей нижче, щоб одразу побачити приклад маршруту.</p>
+                <div class="empty-actions">
+                  <a class="button small" href="/new" data-nav>Створити перший маршрут</a>
+                  <button type="button" class="button secondary small" data-open-help-guide>Як це працює?</button>
+                </div>
               </div>
 
               <section class="quick-ideas-section" aria-labelledby="quick-ideas-title">

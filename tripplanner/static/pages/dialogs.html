@@ -27,3 +27,74 @@
             </div>
           </form>
         </dialog>
+
+        <dialog class="help-guide-dialog" id="help-guide-dialog" aria-labelledby="help-guide-title">
+          <div class="help-guide-header">
+            <div>
+              <p class="eyebrow">ІНСТРУКЦІЯ КОРИСТУВАЧА</p>
+              <h2 id="help-guide-title">Як користуватися TripPlanner AI</h2>
+            </div>
+            <button type="button" class="button secondary small" id="help-guide-close-top" aria-label="Закрити довідку">✕</button>
+          </div>
+          <div class="help-guide-body">
+            <section class="help-section">
+              <h3>4 кроки до готового маршруту</h3>
+              <ol class="help-steps-list">
+                <li><strong>Задайте напрямок, дати й бюджет.</strong> Оберіть місто, тривалість (1–31 день) та загальний бюджет на всю групу. Для швидкої перевірки натисніть <em>«Заповнити приклад: Львів»</em> або готову картку на сторінці «Огляд».</li>
+                <li><strong>Додайте інтереси й темп (необов’язково).</strong> Натискайте швидкі чіпси або введіть власні побажання — до 10 інтересів і 10 обмежень (наприклад, «спокійний темп» або «подорож із дітьми»).</li>
+                <li><strong>Перевірте дані та запустіть генерацію.</strong> Етапи оновлюються в реальному часі (у черзі → підготовка → створення → перевірка). Вкладку можна безпечно оновити або скасувати задачу.</li>
+                <li><strong>Редагуйте, зберігайте версії й експортуйте.</strong> Кожна правка створює нову версію маршруту; доступні відновлення попередньої версії, експорт у Markdown, JSON, Календар (.ics), копіювання для месенджера та чеклист речей.</li>
+              </ol>
+            </section>
+
+            <section class="help-section">
+              <h3>Режими планування</h3>
+              <div class="help-mode-grid">
+                <div class="help-mini-card">
+                  <strong>Хмарний AI</strong>
+                  <p>Персоналізований план під ваші інтереси, обмеження й погоду (зазвичай 10–25 секунд).</p>
+                </div>
+                <div class="help-mini-card">
+                  <strong>Демо-довідник</strong>
+                  <p>Миттєвий безкоштовний маршрут із перевіреного каталогу (Львів, Прага, Барселона, Краків) без хмарного API.</p>
+                </div>
+                <div class="help-mini-card">
+                  <strong>Локальна Ollama</strong>
+                  <p>Генерація на вашому комп’ютері без передачі даних у зовнішню хмару (якщо запущена Ollama).</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="help-section">
+              <h3>Що система перевіряє автоматично, а що — ви</h3>
+              <div class="help-check-grid">
+                <div class="help-check-box good">
+                  <strong>Перевіряється автоматично</strong>
+                  <ul>
+                    <li>Усі календарні дати поїздки й кількість зупинок (3 на день до 7 днів, 2 на день для довших).</li>
+                    <li>Реальні назви місць із OpenStreetMap або перевіреного довідника (без вигаданих локацій).</li>
+                    <li>Прогноз погоди Open-Meteo (на найближчі 16 днів) і довідковий курс НБУ / Frankfurter.</li>
+                    <li>Рівний розподіл загального бюджету на денні ліміти витрат.</li>
+                  </ul>
+                </div>
+                <div class="help-check-box warn">
+                  <strong>Потрібно перевірити вручну</strong>
+                  <ul>
+                    <li>Актуальні ціни вхідних квитків, транспорту та житла.</li>
+                    <li>Години роботи музеїв, закладів і святкові зміни графіка.</li>
+                    <li>Наявність місць і бронювання — сервіс нічого не оплачує та не бронює.</li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+
+            <section class="help-section help-shortcuts">
+              <h3>Зручності та гарячі клавіші</h3>
+              <p class="hint">Натисніть <kbd>?</kbd> на будь-якій сторінці, щоб відкрити цю довідку, або <kbd>Esc</kbd>, щоб закрити діалог. На сторінці «Створити план» можна увімкнути збереження полів у браузері, а у верхній панелі — перемкнути світлу й темну тему.</p>
+            </section>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="button secondary" id="help-guide-try-example">Спробувати приклад: Львів</button>
+            <button type="button" class="button" id="help-guide-close">Зрозуміло</button>
+          </div>
+        </dialog>

@@ -67,6 +67,7 @@
             <strong>Сплануйте у своєму темпі</strong>
           </div>
           <p>Маршрути, версії та налаштування режиму планування зберігаються у вашому обліковому записі.</p>
+          <button type="button" class="sidebar-help-link" data-open-help-guide>Як користуватися →</button>
         </div>
       </aside>
 
@@ -77,6 +78,10 @@
             <h1 id="page-title">Огляд подорожей</h1>
           </div>
           <div class="topbar-actions">
+            <button type="button" class="button secondary small help-toggle" id="help-guide-open" data-open-help-guide aria-haspopup="dialog" title="Інструкція та підказки (клавіша ?)">
+              <span class="help-badge-icon" aria-hidden="true">?</span>
+              <span>Довідка</span>
+            </button>
             <button type="button" class="button secondary small theme-toggle" id="theme-toggle" aria-pressed="false">
               <span id="theme-icon" aria-hidden="true">☾</span>
               <span id="theme-label">Темна тема</span>
@@ -103,6 +108,7 @@
       </div>
 
       <div id="shared-dialog-slot"></div>
+      <button type="button" class="scroll-top-button" id="scroll-top-button" aria-label="Повернутися на початок сторінки" title="На початок сторінки" hidden>↑ Нагору</button>
       <div class="toast-region" id="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
     <script type="module">
