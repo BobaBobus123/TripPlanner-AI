@@ -22,6 +22,9 @@ def test_jsonl_handler_writes_only_allowlisted_event_fields(tmp_path) -> None:
     )
     record.prompt_version = "plan-v5"
     record.provider = "ollama"
+    record.model = "qwen2.5:3b"
+    record.status = "ok"
+    record.cache_hit = False
     record.input_tokens = 120
     record.output_tokens = 80
     record.cost_usd_estimate = "0.0000"
@@ -29,7 +32,7 @@ def test_jsonl_handler_writes_only_allowlisted_event_fields(tmp_path) -> None:
     record.total_duration_ms = 30.0
     record.validation_attempt = 1
     record.context_hash = "a" * 64
-    record.model = "private-model-and-secret"
+    record.secret_note = "private-model-and-secret"
     record.user_input = "private destination and preferences"
     handler.emit(record)
     handler.close()
@@ -38,8 +41,11 @@ def test_jsonl_handler_writes_only_allowlisted_event_fields(tmp_path) -> None:
     entry = json.loads(content)
     assert entry["event"] == "ai_plan_generated"
     assert entry["provider"] == "ollama"
+    assert entry["model"] == "qwen2.5:3b"
+    assert entry["status"] == "ok"
+    assert entry["cache_hit"] is False
     assert entry["context_hash"] == "a" * 64
-    assert "model" not in entry
+    assert "secret_note" not in entry
     assert "private" not in content
 
 
@@ -151,3 +157,37 @@ def test_stdout_logging_enables_info_events_without_pii(capsys) -> None:
     assert '"event":"ai_context_assembled"' in output
     assert '"context_tokens_estimate":150' in output
     assert "traveler@example.com" not in output
+
+
+def test_ai_plan_cache_hit_event_logs_allowlisted_fields(tmp_path) -> None:
+    path = tmp_path / "logs" / "app.jsonl"
+    handler = AllowlistedJsonlHandler(path, max_bytes=4096, backup_count=2)
+    record = logging.LogRecord(
+        name="tripplanner.ai",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="AI plan served from cache",
+        args=(),
+        exc_info=None,
+    )
+    record.prompt_version = "plan-v8"
+    record.provider = "cache"
+    record.model = "openai_compat"
+    record.status = "ok"
+    record.cache_hit = True
+    record.total_duration_ms = 12.5
+    record.context_hash = "d" * 64
+    record.secret = "nvapi-must-not-leak"
+
+    handler.emit(record)
+    handler.close()
+    raw = path.read_text(encoding="utf-8").strip()
+    payload = json.loads(raw)
+
+    assert payload["event"] == "ai_plan_cached"
+    assert payload["cache_hit"] is True
+    assert payload["status"] == "ok"
+    assert payload["model"] == "openai_compat"
+    assert "secret" not in payload
+    assert "nvapi-must-not-leak" not in raw

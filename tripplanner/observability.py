@@ -24,8 +24,12 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
     "AI plan generated": (
         "ai_plan_generated",
         {
+            "request_id": "uuid",
             "prompt_version": "prompt_version",
             "provider": "provider",
+            "model": "model",
+            "status": "code",
+            "cache_hit": "bool",
             "input_tokens": "int",
             "output_tokens": "int",
             "cost_usd_estimate": "decimal",
@@ -35,14 +39,33 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
             "context_hash": "hash",
         },
     ),
+    "AI plan served from cache": (
+        "ai_plan_cached",
+        {
+            "request_id": "uuid",
+            "prompt_version": "prompt_version",
+            "provider": "provider",
+            "model": "model",
+            "status": "code",
+            "cache_hit": "bool",
+            "total_duration_ms": "number",
+            "context_hash": "hash",
+        },
+    ),
     "AI plan replaced with deterministic fallback": (
         "ai_plan_fallback_used",
-        {},
+        {
+            "request_id": "uuid",
+            "code": "code",
+            "model": "model",
+            "cache_hit": "bool",
+        },
     ),
     "Trip planning job failed": (
         "trip_planning_job_failed",
         {
             "job_id": "uuid",
+            "request_id": "uuid",
             "code": "code",
         },
     ),
@@ -96,6 +119,7 @@ _FIELD_PATTERNS = {
     "prompt_version": re.compile(r"plan-v[0-9]{1,4}\Z"),
     "code": re.compile(r"[a-z0-9_]{1,48}\Z"),
     "exception_type": re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z"),
+    "model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{1,79}\Z"),
 }
 _SAFE_CONTEXT_LAYERS = {"trip", "preferences.interests", "preferences.constraints"}
 _SAFE_EVENT_JSONL = "_tripplanner_safe_event_jsonl"

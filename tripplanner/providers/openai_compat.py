@@ -1,6 +1,7 @@
 import asyncio
 from typing import Literal
 from time import perf_counter
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import SecretStr
@@ -52,6 +53,11 @@ class OpenAICompatProvider:
             "max_tokens": self._settings.max_output_tokens,
             "response_format": self._response_format(request),
         }
+        if (
+            urlsplit(self._base_url).hostname == "integrate.api.nvidia.com"
+            and self._model.startswith("nvidia/nemotron-3.5-")
+        ):
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         url = f"{self._base_url.rstrip('/')}/chat/completions"
         timeout = httpx.Timeout(self._timeout_seconds)
         started = perf_counter()

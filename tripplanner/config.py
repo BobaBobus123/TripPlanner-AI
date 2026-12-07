@@ -68,7 +68,7 @@ class Settings(BaseSettings):
         ),
     )
     openai_compat_model: str = Field(
-        default="nvidia/nemotron-3.5-bolt-e4b",
+        default="nvidia/nemotron-3.5-super-vl-120b-a12b",
         validation_alias=AliasChoices("LLM_MODEL", "OPENAI_COMPAT_MODEL"),
     )
     openai_compat_free_tier: bool = False
@@ -108,9 +108,9 @@ class Settings(BaseSettings):
         ),
     )
     max_output_tokens: int = Field(
-        default=2000,
+        default=4000,
         ge=128,
-        le=8000,
+        le=12000,
         validation_alias=AliasChoices(
             "LLM_MAX_OUTPUT_TOKENS", "MAX_OUTPUT_TOKENS"
         ),

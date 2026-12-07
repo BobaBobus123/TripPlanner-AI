@@ -53,7 +53,14 @@ def validate_plan_draft(
     ]
     actual_dates = [day.date for day in draft.days]
     if actual_dates != expected_dates:
-        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        raise TripPlannerError(
+            ErrorCode.INVALID_OUTPUT,
+            detail=(
+                f"dates mismatch: expected {len(expected_dates)} dates "
+                f"({expected_dates[0].isoformat()}..{expected_dates[-1].isoformat()}), "
+                f"got {len(actual_dates)}"
+            ),
+        )
     if any(
         day.daily_budget_limit is not None
         and day.daily_budget_limit != allocation
@@ -61,7 +68,10 @@ def validate_plan_draft(
             draft.days, request.daily_budget_allocations, strict=True
         )
     ):
-        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        raise TripPlannerError(
+            ErrorCode.INVALID_OUTPUT,
+            detail="daily_budget_limit must be null",
+        )
 
     known_places = {
         place.name
@@ -79,14 +89,30 @@ def validate_plan_draft(
         if any(structured_flags) != all(structured_flags) or (
             require_structured and not all(structured_flags)
         ):
-            raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+            raise TripPlannerError(
+                ErrorCode.INVALID_OUTPUT,
+                detail=f"day {day.date.isoformat()}: activities must be structured objects",
+            )
         activity_keys: list[str] = []
         for activity in day.activities:
             if isinstance(activity, ItineraryActivity):
                 if activity.place_name not in known_places:
-                    raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+                    raise TripPlannerError(
+                        ErrorCode.INVALID_OUTPUT,
+                        detail=(
+                            f"unknown place_name {activity.place_name!r} on "
+                            f"{day.date.isoformat()}: copy exact 'name' from "
+                            "live_information.attractions, never 'name_uk' or invented names"
+                        ),
+                    )
                 if require_structured and activity.time_block == "flexible":
-                    raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+                    raise TripPlannerError(
+                        ErrorCode.INVALID_OUTPUT,
+                        detail=(
+                            f"day {day.date.isoformat()}: time_block must be "
+                            "morning, midday, afternoon, or evening (not flexible)"
+                        ),
+                    )
                 activity_keys.append(
                     "|".join(
                         (
@@ -114,10 +140,19 @@ def validate_plan_draft(
             )
             or len(set(activities)) != len(activities)
         ):
-            raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+            raise TripPlannerError(
+                ErrorCode.INVALID_OUTPUT,
+                detail=(
+                    f"day {day.date.isoformat()}: expected exactly "
+                    f"{expected_activity_count} distinct activities, got {len(activities)}"
+                ),
+            )
         day_plan = tuple(sorted(activities))
         if day_plan in seen_day_plans:
-            raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+            raise TripPlannerError(
+                ErrorCode.INVALID_OUTPUT,
+                detail=f"day {day.date.isoformat()}: duplicated full activity set from another day",
+            )
         seen_day_plans.add(day_plan)
 
     required_missing_data = {"current_prices", "opening_hours", "budget_estimates"}
@@ -139,8 +174,17 @@ def validate_plan_draft(
         or len(draft.missing_data) != len(set(draft.missing_data))
         or not set(draft.missing_data).issubset(ALLOWED_MISSING_DATA)
     ):
-        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        raise TripPlannerError(
+            ErrorCode.INVALID_OUTPUT,
+            detail=(
+                f"missing_data mismatch: required={sorted(required_missing_data)}, "
+                f"got={draft.missing_data}"
+            ),
+        )
 
     costs = [day.estimated_cost for day in draft.days]
     if any(cost is not None for cost in costs):
-        raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+        raise TripPlannerError(
+            ErrorCode.INVALID_OUTPUT,
+            detail="estimated_cost must be null on every day",
+        )

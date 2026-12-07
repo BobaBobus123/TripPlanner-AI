@@ -34,8 +34,10 @@ class TrackingOrchestrator:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def create(self, request, on_stage=None, *, owner_id=None) -> PlanResponse:
-        del owner_id
+    async def create(
+        self, request, on_stage=None, *, owner_id=None, request_id=None
+    ) -> PlanResponse:
+        del owner_id, request_id
         self.calls += 1
         if on_stage is not None:
             await on_stage("generating", "Створюємо маршрут.")

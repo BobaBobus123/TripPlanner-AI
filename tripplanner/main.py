@@ -741,6 +741,7 @@ def create_app(
     )
     async def create_job(
         payload: PlanRequest,
+        request: Request,
         response: Response,
         user: dict[str, Any] = Depends(require_user),
         idempotency_key: str | None = Header(
@@ -748,7 +749,10 @@ def create_app(
         ),
     ) -> dict[str, Any]:
         job, created = await trip_planning_service.create_job(
-            user["id"], payload, idempotency_key
+            user["id"],
+            payload,
+            idempotency_key,
+            request_id=getattr(request.state, "request_id", None),
         )
         response.headers["Location"] = f"/api/v1/jobs/{job['id']}"
         return {"job": serialize_job(job), "created": created}
@@ -785,6 +789,7 @@ def create_app(
     )
     async def create_job_variant(
         job_id: UUID,
+        request: Request,
         response: Response,
         user: dict[str, Any] = Depends(require_user),
         idempotency_key: str | None = Header(
@@ -792,7 +797,10 @@ def create_app(
         ),
     ) -> dict[str, Any]:
         job, created = await trip_planning_service.create_variant(
-            str(job_id), user["id"], idempotency_key
+            str(job_id),
+            user["id"],
+            idempotency_key,
+            request_id=getattr(request.state, "request_id", None),
         )
         response.headers["Location"] = f"/api/v1/jobs/{job['id']}"
         return {"job": serialize_job(job), "created": created}

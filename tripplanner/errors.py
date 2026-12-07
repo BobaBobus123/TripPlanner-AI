@@ -112,9 +112,15 @@ class ErrorResponse(BaseModel):
 
 
 class TripPlannerError(Exception):
-    def __init__(self, code: ErrorCode, retry_after: int | None = None) -> None:
+    def __init__(
+        self,
+        code: ErrorCode,
+        retry_after: int | None = None,
+        detail: str | None = None,
+    ) -> None:
         self.code = code
         self.retry_after = retry_after
+        self.detail = detail
         super().__init__(code.value)
 
 

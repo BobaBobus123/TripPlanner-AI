@@ -64,6 +64,7 @@ class JobWorker:
         provider_mode = request_data.pop(
             "_provider_mode", self._settings.default_provider_mode
         )
+        request_id = request_data.pop("_request_id", None) or job_id
         orchestrator = self._orchestrators.get(provider_mode)
         if orchestrator is None:
             await self._store.update_job(
@@ -93,6 +94,7 @@ class JobWorker:
                 PlanRequest.model_validate(request_data),
                 on_stage=on_stage,
                 owner_id=user_id,
+                request_id=request_id,
             )
         )
         monitor = asyncio.create_task(self._monitor(job_id, generation))
@@ -122,7 +124,10 @@ class JobWorker:
             _, message, _ = ERROR_CATALOG[exc.code]
             if exc.retry_after is not None:
                 message = f"{message} Спробуйте повторити через {exc.retry_after} с."
-            logger.info("Trip planning job failed", extra={"job_id": job_id, "code": exc.code})
+            logger.info(
+                "Trip planning job failed",
+                extra={"job_id": job_id, "request_id": request_id, "code": exc.code},
+            )
             await self._store.update_job(
                 job_id, "failed", message, error_code=exc.code.value
             )

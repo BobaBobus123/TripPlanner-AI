@@ -21,6 +21,7 @@ class TripPlanningService:
         owner_id: str,
         payload: PlanRequest,
         idempotency_key: str | None,
+        request_id: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         if not self._settings.ai_enabled:
             raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
@@ -65,6 +66,8 @@ class TripPlanningService:
 
         normalized = payload.model_dump(mode="json")
         normalized["_provider_mode"] = provider_mode
+        if request_id:
+            normalized["_request_id"] = request_id
         fingerprint_payload = {
             "request": payload.model_dump(mode="json"),
             "provider_mode": provider_mode,
@@ -91,16 +94,19 @@ class TripPlanningService:
         job_id: str,
         owner_id: str,
         idempotency_key: str | None,
+        request_id: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         job = await self.get_job(job_id, owner_id)
         if job["status"] != "completed" or job["plan_json"] is None:
             raise TripPlannerError(ErrorCode.JOB_NOT_READY)
         request_data = dict(job["request_json"])
         request_data.pop("_provider_mode", None)
+        request_data.pop("_request_id", None)
         return await self.create_job(
             owner_id,
             PlanRequest.model_validate(request_data),
             idempotency_key,
+            request_id=request_id,
         )
 
     async def delete_job(self, job_id: str, owner_id: str) -> None:
@@ -137,6 +143,7 @@ class TripPlanningService:
 
         request_data = dict(job["request_json"])
         request_data.pop("_provider_mode", None)
+        request_data.pop("_request_id", None)
         original_request = PlanRequest.model_validate(request_data)
         edited_plan = current.model_copy(update={"days": payload.days})
         try:

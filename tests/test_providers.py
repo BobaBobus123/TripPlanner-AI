@@ -529,3 +529,47 @@ def test_openai_compat_strips_markdown_json_fences() -> None:
     result = asyncio.run(provider.generate(make_request(), "safe prompt"))
 
     assert result.content == '{"days":[],"missing_data":[]}'
+
+
+def test_openai_compat_disables_thinking_for_nvidia_nemotron_35() -> None:
+    captured_payloads: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"days":[],"missing_data":[]}'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    nvidia_settings = Settings(
+        _env_file=None,
+        provider="openai_compat",
+        openai_compat_base_url="https://integrate.api.nvidia.com/v1",
+        openai_compat_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+    other_settings = Settings(
+        _env_file=None,
+        provider="openai_compat",
+        openai_compat_base_url="https://api.example.com/v1",
+        openai_compat_model="gpt-4o-mini",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+    asyncio.run(
+        OpenAICompatProvider(nvidia_settings, httpx.MockTransport(handler)).generate(
+            make_request(), "safe prompt"
+        )
+    )
+    asyncio.run(
+        OpenAICompatProvider(other_settings, httpx.MockTransport(handler)).generate(
+            make_request(), "safe prompt"
+        )
+    )
+
+    assert captured_payloads[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "chat_template_kwargs" not in captured_payloads[1]

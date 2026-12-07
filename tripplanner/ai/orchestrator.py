@@ -78,8 +78,10 @@ class PlanOrchestrator:
         on_stage: Callable[[str, str], Awaitable[None]] | None = None,
         *,
         owner_id: str | None = None,
+        request_id: str | None = None,
     ) -> PlanResponse:
         started = perf_counter()
+        correlation_id = request_id or str(uuid4())
         request_deadline = (
             asyncio.get_running_loop().time() + self._overall_deadline_seconds
         )
@@ -124,6 +126,19 @@ class PlanOrchestrator:
                 else:
                     if on_stage is not None:
                         await on_stage("validating", "Знайдено перевірений план у кеші.")
+                    logger.info(
+                        "AI plan served from cache",
+                        extra={
+                            "request_id": correlation_id,
+                            "prompt_version": PROMPT_VERSION,
+                            "provider": "cache",
+                            "model": self._provider_fingerprint,
+                            "status": "ok",
+                            "cache_hit": True,
+                            "total_duration_ms": round((perf_counter() - started) * 1000, 2),
+                            "context_hash": context.context_hash,
+                        },
+                    )
                     return self._build_response(
                         request, cached_draft, live_info, "cache"
                     )
@@ -156,17 +171,39 @@ class PlanOrchestrator:
                     ErrorCode.RATE_LIMITED,
                 }:
                     return await self._create_fallback(
-                        request, live_info, on_stage, exc.code.value
+                        request,
+                        live_info,
+                        on_stage,
+                        exc.code.value,
+                        request_id=correlation_id,
                     )
                 raise
-            except (ValidationError, json.JSONDecodeError):
-                feedback = "schema_validation_failed"
+            except (ValidationError, json.JSONDecodeError) as exc:
+                if isinstance(exc, ValidationError):
+                    first_err = exc.errors()[0] if exc.errors() else {}
+                    loc = ".".join(str(part) for part in first_err.get("loc", ()))
+                    msg = str(first_err.get("msg", "validation error"))[:120]
+                    feedback = (
+                        f"schema_validation_failed ({loc}: {msg}): return strictly one valid "
+                        "JSON object matching the schema with no prose or extra keys."
+                    )
+                else:
+                    feedback = (
+                        "schema_validation_failed (invalid JSON syntax or truncated output): "
+                        "return strictly one complete, concise JSON object matching the schema."
+                    )
                 if attempt == 1:
                     if self._fallback_provider is not None:
                         return await self._create_fallback(
-                            request, live_info, on_stage, feedback
+                            request,
+                            live_info,
+                            on_stage,
+                            "schema_validation_failed",
+                            request_id=correlation_id,
                         )
-                    raise TripPlannerError(ErrorCode.INVALID_OUTPUT) from None
+                    raise TripPlannerError(
+                        ErrorCode.INVALID_OUTPUT, detail=feedback
+                    ) from None
                 continue
             except TripPlannerError as exc:
                 if exc.code != ErrorCode.INVALID_OUTPUT:
@@ -175,24 +212,29 @@ class PlanOrchestrator:
                     (request.start_date + timedelta(days=offset)).isoformat()
                     for offset in range((request.end_date - request.start_date).days + 1)
                 )
+                detail_prefix = f" ({exc.detail})" if exc.detail else ""
                 feedback = (
-                    f"domain_validation_failed: return one day for EVERY requested date in exact ascending order ({expected_dates_csv}); "
+                    f"domain_validation_failed{detail_prefix}: return one day for EVERY requested date in exact ascending order ({expected_dates_csv}); "
                     "use exactly 3 activities per day for trips up to 7 days and "
                     "exactly 2 for longer trips; include each required "
                     "missing_data label exactly once; set daily_budget_limit and "
-                    "estimated_cost to null; include "
-                    "budget_estimates when current costs are not verified; do not copy "
-                    "the same full set of activities to another date; do not invent "
-                    "named places when no verified place data is provided; use "
-                    "structured activity objects with exact verified place_name values "
-                    "and a non-flexible time_block for each activity."
+                    "estimated_cost to null; copy exact 'name' from "
+                    "live_information.attractions into place_name (never 'name_uk'); "
+                    "do not copy the same full set of activities to another date; "
+                    "use a non-flexible time_block for each activity."
                 )
                 if attempt == 1:
                     if self._fallback_provider is not None:
                         return await self._create_fallback(
-                            request, live_info, on_stage, feedback
+                            request,
+                            live_info,
+                            on_stage,
+                            "domain_validation_failed",
+                            request_id=correlation_id,
                         )
-                    raise TripPlannerError(ErrorCode.INVALID_OUTPUT) from None
+                    raise TripPlannerError(
+                        ErrorCode.INVALID_OUTPUT, detail=exc.detail
+                    ) from None
                 continue
 
             actual_cost = (
@@ -202,9 +244,12 @@ class PlanOrchestrator:
             logger.info(
                 "AI plan generated",
                 extra={
+                    "request_id": correlation_id,
                     "prompt_version": PROMPT_VERSION,
                     "provider": completion.source,
                     "model": completion.model,
+                    "status": "ok",
+                    "cache_hit": False,
                     "input_tokens": completion.input_tokens,
                     "output_tokens": completion.output_tokens,
                     "cost_usd_estimate": str(actual_cost),
@@ -256,6 +301,8 @@ class PlanOrchestrator:
         live_info: LiveTravelInfo | None,
         on_stage: Callable[[str, str], Awaitable[None]] | None,
         reason: str,
+        *,
+        request_id: str | None = None,
     ) -> PlanResponse:
         if self._fallback_provider is None:
             raise TripPlannerError(ErrorCode.PROVIDER_UNAVAILABLE)
@@ -285,7 +332,12 @@ class PlanOrchestrator:
         validate_plan_draft(draft, request, live_info)
         logger.warning(
             "AI plan replaced with deterministic fallback",
-            extra={"reason": reason, "fallback_model": completion.model},
+            extra={
+                "request_id": request_id,
+                "code": reason if len(reason) <= 48 else "domain_validation_failed",
+                "model": completion.model,
+                "cache_hit": False,
+            },
         )
         if on_stage is not None:
             await on_stage("validating", "Перевіряємо резервний маршрут.")

@@ -69,7 +69,7 @@ def test_health_exposes_version_and_prompt_without_secrets(monkeypatch) -> None:
     assert response.status_code == 200
     assert body["commit"] == "abcdef123456"
     assert body["checks"]["ready"] is True
-    assert body["checks"]["prompt_version"] == "plan-v7"
+    assert body["checks"]["prompt_version"] == "plan-v8"
     assert body["checks"]["provider"] == "mock"
     assert "provider-secret-not-returned" not in response.text
 

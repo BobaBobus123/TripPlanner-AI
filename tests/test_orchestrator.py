@@ -545,3 +545,29 @@ def test_context_includes_travel_style_and_accommodation_preferences() -> None:
 
     assert preferences["travel_style"] == "comfort"
     assert preferences["accommodation_type"] == "hotel"
+
+
+def test_prompt_renderer_strips_server_only_live_info_from_schema() -> None:
+    from tripplanner.ai.prompt import PromptRenderer, llm_output_json_schema
+
+    schema = llm_output_json_schema()
+    assert "live_info" not in schema["properties"]
+    assert set(schema.get("$defs", {}).keys()) == {"PlanDraftDay", "ItineraryActivity"}
+    rendered = PromptRenderer().render(ContextBuilder(1000).build(plan_request()))
+    assert '"LiveTravelInfo"' not in rendered
+
+
+def test_domain_validation_retry_includes_specific_place_name_detail() -> None:
+    bad_place = json.loads(valid_draft())
+    bad_place["days"][0]["activities"][0]["place_name"] = "Invented Place Name"
+    provider = SequenceProvider(
+        [json.dumps(bad_place, ensure_ascii=False), valid_draft()]
+    )
+    settings = Settings()
+    orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
+
+    result = asyncio.run(orchestrator.create(plan_request()))
+
+    assert len(result.days) == 2
+    assert len(provider.prompts) == 2
+    assert "unknown place_name 'Invented Place Name'" in provider.prompts[1]

@@ -6,6 +6,24 @@
 
 Для публічного Render URL сторінки входу/реєстрації, `/health` і статика відкриті, а API даних і генерації захищені сесійною автентифікацією. `AI_ENABLED`, ліміт користувача, денний бюджет і circuit breaker мають залишатися активними.
 
+## Карта зовнішніх залежностей і збоїв
+
+| Залежність | Режим збою | Як виявляється | Що робить код | Що бачить користувач | Код помилки | Як відтворити |
+|---|---|---|---|---|---|---|
+| **Хмарний LLM (`OpenAICompatProvider`, NVIDIA NIM)** | Timeout, HTTP 429, 5xx, невалідний JSON або порушення доменних правил | `asyncio.timeout` (`LLM_TIMEOUT_SECONDS=30s`, `LLM_OVERALL_DEADLINE_SECONDS=45s`), HTTP-статус, `PlanDraft.model_validate_json`, `validate_plan_draft` | Bounded retry лише для timeout/429/5xx із backoff+jitter+`Retry-After`; для `invalid_output` — 1 повтор із конкретним validation feedback; circuit breaker (`3` збої → `open` на `30s`); деградація на позначений `fallback` (якщо налаштовано) або контрольована помилка | Повідомлення про тимчасову недоступність/ліміт із кнопкою «Повторити» або план із явною позначкою `fallback` | `provider_timeout` (504), `rate_limited` (429), `provider_unavailable` (503), `invalid_output` (502) | `MOCK_FAILURE_MODE=timeout\|rate_limit\|unavailable\|invalid_json` або `tests/test_providers.py`, `tests/test_orchestrator.py` |
+| **Локальний LLM (`OllamaProvider`, `qwen2.5:3b`)** | Повільний CPU, процес вимкнений, повторюваний план | `OLLAMA_TIMEOUT_SECONDS=300s`, `OLLAMA_OVERALL_DEADLINE_SECONDS=330s`, `validate_plan_draft` | 1 повтор із feedback, потім детермінований `MockProvider` із `source="fallback"` (ніколи не маскується під модель) | Позначка «Резервний маршрут» із поясненням | `provider_timeout` / `source="fallback"` | Вимкнути Ollama або `tests/test_orchestrator.py::test_ollama_timeout_uses_labeled_fallback` |
+| **Open-Meteo (geocoding, forecast, archive)** | Timeout, 5xx, горизонт > 16 днів | Тайм-аут клієнта, перевірка покриття всіх дат | Fallback координат на Nominatim; якщо прогнозу немає — додає `live_weather` у `missing_data`, забороняє вигадувати погоду | Позначка відсутності живого прогнозу, кліматична довідка (якщо є) | Не блокує сценарій (`missing_data`) | Дати > 16 днів або `tests/test_live_travel.py` |
+| **OpenStreetMap Overpass / Nominatim** | 429 / повільна відповідь / порожні POI | Тайм-аут клієнта, rate-limit `1 req/s` для Nominatim, кеш геокодингу | Fallback на локальний перевірений `city_guides` (Прага, Барселона, Краків, Львів); без перевірених місць модель не має права їх вигадувати | Маршрут із перевірених офлайн-точок або `503 location_search_unavailable` у пошуку міста | `location_search_unavailable` (503) для пошуку | `tests/test_live_travel.py` (`httpx.MockTransport` із `503`) |
+| **Frankfurter / НБУ (курси валют)** | Timeout, 5xx, непідтримувана валюта | Тайм-аут / статус HTTP | Залишає `budget_conversion=None`, обов’язково вимагає `currency_conversion` у `missing_data` | Бюджет без конвертації + позначка відсутності курсу | Не блокує сценарій (`missing_data`) | `tests/test_live_travel.py` |
+| **REST Countries / Wikipedia / Nager.Date / OSRM** | Timeout, 404, 5xx | Ізольовані `try/except` на кожен адаптер | Необов’язкові довідкові блоки пропускаються без падіння генерації | План відображається без відповідної довідкової картки | Не блокує сценарій | `tests/test_live_travel.py` |
+| **Google Places / Routes API (опційно)** | Відсутній ключ, 403/429/5xx | Перевірка `GOOGLE_MAPS_API_KEY`, статус HTTP | Повертає контрольований `503`, не впливає на основну генерацію й не передає дані в LLM | Повідомлення про недоступність блоку Google Maps, OSM-мапа працює далі | `maps_not_configured` (503), `maps_provider_unavailable` (503) | Запит без `GOOGLE_MAPS_API_KEY` або `tests/test_google_maps.py` |
+| **SQLite / PostgreSQL (сховище, черга, бюджет, breaker)** | Втрата з’єднання, падіння worker, конфлікт версій | `/health/ready`, lease expiration (`WORKER_LEASE_SECONDS=90s`), `expected_version` | `/health/ready` → `503`; задача з простроченим lease стає `interrupted` без автоповтору AI; редагування з застарілою версією → `409` | Статус `interrupted` з кнопкою нового запиту або пропозиція оновити версію | `plan_version_conflict` (409), `503` на `/health/ready` | `tests/test_worker.py`, `tests/test_api.py` |
+
+## Розрахунок найгіршого часу виконання (Worst-Case Budget)
+
+- Типовий хмарний режим: `LLM_TIMEOUT_SECONDS=30s`, `PROVIDER_MAX_RETRIES=1` (затримка backoff `0.25s..2s` + jitter), загальний `LLM_OVERALL_DEADLINE_SECONDS=45s`.
+- Навіть за одного повтору шлюзу (`ProviderGateway`) або одного повтору валідації (`PlanOrchestrator`) запит жорстко обрізається загальним `request_deadline` (`<= 45s` для хмарного режиму, `<= 330s` для локальної Ollama), а при відкритому circuit breaker відхиляється миттєво (`< 5ms`) без витрати квоти та бюджету.
+
 ## Захист зовнішнього виклику
 
 - `AI_ENABLED=false` блокує нові запити та виконання задач, які ще очікують у черзі.
