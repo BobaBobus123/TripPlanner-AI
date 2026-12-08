@@ -48,7 +48,7 @@ class OpenAICompatProvider:
         headers = {"Authorization": f"Bearer {self._api_key.get_secret_value()}"}
         payload = {
             "model": self._model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": self._build_messages(prompt),
             "temperature": 0.2,
             "max_tokens": self._settings.max_output_tokens,
             "response_format": self._response_format(request),
@@ -101,6 +101,20 @@ class OpenAICompatProvider:
             source=self._source,
             latency_ms=(perf_counter() - started) * 1000,
         )
+
+    @staticmethod
+    def _build_messages(prompt: str) -> list[dict[str, str]]:
+        marker = "<<<UNTRUSTED_USER_DATA_BEGIN:"
+        idx = prompt.find(marker)
+        if idx > 0:
+            system_part = prompt[:idx].strip()
+            user_part = prompt[idx:].strip()
+            if system_part and user_part:
+                return [
+                    {"role": "system", "content": system_part},
+                    {"role": "user", "content": user_part},
+                ]
+        return [{"role": "user", "content": prompt}]
 
     @staticmethod
     def _clean_json_content(content: str) -> str:

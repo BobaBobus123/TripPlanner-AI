@@ -573,3 +573,43 @@ def test_openai_compat_disables_thinking_for_nvidia_nemotron_35() -> None:
 
     assert captured_payloads[0]["chat_template_kwargs"] == {"enable_thinking": False}
     assert "chat_template_kwargs" not in captured_payloads[1]
+
+
+def test_openai_compat_splits_system_instructions_and_untrusted_user_data() -> None:
+    captured: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"days":[],"missing_data":[]}'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    settings = Settings(
+        _env_file=None,
+        provider="openai_compat",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+    prompt = (
+        "Trusted system rules.\n\n"
+        "<<<UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS>>>\n"
+        '{"trip":{"destination":"Lviv"}}\n'
+        "<<<UNTRUSTED_USER_DATA_END>>>"
+    )
+    asyncio.run(
+        OpenAICompatProvider(settings, httpx.MockTransport(handler)).generate(
+            make_request(), prompt
+        )
+    )
+
+    messages = captured[0]["messages"]
+    assert len(messages) == 2
+    assert messages[0]["role"] == "system"
+    assert "Trusted system rules." in messages[0]["content"]
+    assert "UNTRUSTED_USER_DATA_BEGIN" not in messages[0]["content"]
+    assert messages[1]["role"] == "user"
+    assert messages[1]["content"].startswith("<<<UNTRUSTED_USER_DATA_BEGIN:")
