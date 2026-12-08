@@ -98,6 +98,26 @@ def test_cors_configuration_rejects_wildcard_origins() -> None:
     assert settings.cors_origins == ["https://demo.example"]
 
 
+def _load_frontend_scripts(client: TestClient) -> str:
+    paths = [
+        "/assets/js/app.js",
+        "/assets/js/modules/auth.js",
+        "/assets/js/modules/constants.js",
+        "/assets/js/modules/guidance.js",
+        "/assets/js/modules/icons.js",
+        "/assets/js/modules/plan_editor.js",
+        "/assets/js/modules/plan_view.js",
+        "/assets/js/modules/trips.js",
+        "/assets/js/modules/wizard.js",
+    ]
+    chunks: list[str] = []
+    for path in paths:
+        resp = client.get(path)
+        assert resp.status_code == 200, f"Failed to load {path}: {resp.status_code}"
+        chunks.append(resp.text)
+    return "\n".join(chunks)
+
+
 def test_page_serves_dashboard_without_provider_controls() -> None:
     with TestClient(create_app(Settings(storage_backend="memory"))) as client:
         page = client.get("/")
@@ -106,7 +126,7 @@ def test_page_serves_dashboard_without_provider_controls() -> None:
         trips_page = client.get("/assets/pages/trips.html")
         new_trip_page = client.get("/assets/pages/new-trip.html")
         detail_page = client.get("/assets/pages/trip-detail.html")
-        app_script = client.get("/assets/js/app.js")
+        app_script_text = _load_frontend_scripts(client)
         response = client.get("/assets/css/styles.css")
 
     assert page.status_code == 200
@@ -134,16 +154,15 @@ def test_page_serves_dashboard_without_provider_controls() -> None:
     assert 'id="remember-settings"' in new_trip_page.text
     assert detail_page.status_code == 200
     assert 'id="job-result"' in detail_page.text
-    assert "Прогноз на цей день поки недоступний" in app_script.text
-    assert "Побудувати піший маршрут" in app_script.text
-    assert "Скопіювати план" in app_script.text
-    assert "Ліміт на день" in app_script.text
-    assert "google.com/maps/dir/" in app_script.text
-    assert "Деталі, джерела та перевірки" in app_script.text
-    assert "statusPollTimer = setInterval(() => { pollJob(jobId); }, 5000);" in app_script.text
-    assert "Житло поблизу" not in app_script.text
-    assert "Джерела:" not in app_script.text
-    assert app_script.status_code == 200
+    assert "Прогноз на цей день поки недоступний" in app_script_text
+    assert "Побудувати піший маршрут" in app_script_text
+    assert "Скопіювати план" in app_script_text
+    assert "Ліміт на день" in app_script_text
+    assert "google.com/maps/dir/" in app_script_text
+    assert "Деталі, джерела та перевірки" in app_script_text
+    assert "state.statusPollTimer = setInterval(() => { pollJob(jobId); }, 5000);" in app_script_text
+    assert "Житло поблизу" not in app_script_text
+    assert "Джерела:" not in app_script_text
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/css")
     assert ".tw-antialiased" in response.text
@@ -888,7 +907,7 @@ def test_ui_and_openapi_describe_the_authenticated_job_flow_in_ukrainian() -> No
     account_markup = client.get("/assets/pages/account.html").text
     new_trip_markup = client.get("/assets/pages/new-trip.html").text
     detail_markup = client.get("/assets/pages/trip-detail.html").text
-    app_script = client.get("/assets/js/app.js").text
+    app_script = _load_frontend_scripts(client)
     unknown_ui_page = client.get("/trips/not-a-job-id")
     specification = client.get("/openapi.json").json()
 
