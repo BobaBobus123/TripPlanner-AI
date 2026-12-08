@@ -2,14 +2,15 @@ flowchart LR
     User[Мандрівник] -->|HTTPS / браузер| Web[FastAPI + HTML]
     Web -->|Cookie-сесія + CSRF| Auth[Автентифікація]
     Web -->|202 / статус / SSE| Jobs[API задач]
-    Jobs -->|атомарна черга / історія| DB[(Railway PostgreSQL)]
+    Jobs --> Planning[TripPlanningService]
+    Planning -->|owner checks / use cases| DB[(SQLite локально / Neon PostgreSQL production)]
     Worker[Фоновий worker] -->|claim / lease / події| DB
-    Worker -->|структурований запит| Provider[Провайдер маршрутів]
+    Worker -->|owner-scoped кеш| Cache[(Plan Cache)]
+    Worker -->|структурований запит| Gateway[ProviderGateway: deadline / retry / semaphore / breaker]
+    Gateway --> Provider[OpenAICompat / Ollama / Mock]
     Provider -->|чернетка| Worker
-    Worker -->|валідація / план / завершення| DB
+    Web -->|підказки напрямків| Geo[Open-Meteo Geocoding]
+    Worker -->|геокодування / погода / POI / FX| Travel[LiveTravelService: Open-Meteo + OSM + Frankfurter + НБУ]
+    Web -->|свіжий запит після завершення плану| MapsAPI[Google Places + Routes опційно]
+    Worker -->|валідація plan-v8 + plan_draft_v8.json| DB
     Web -->|SSE та відновлення стану| User
-
-    subgraph Local[Локальна розробка]
-        API[FastAPI] -->|той самий контракт| Memory[MemoryTripPlannerStore]
-        LocalWorker[Worker у процесі API] --> Memory
-    end

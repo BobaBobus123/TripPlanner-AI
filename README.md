@@ -278,7 +278,7 @@ python -m tripplanner.worker
 
 Схема створюється ідемпотентно під час запуску вебзастосунку й worker. Вебсервіс приймає запити та SSE, worker виконує задачі; обидва мають бачити ту саму PostgreSQL-базу. Перевірте `/health/ready` і пройдіть шлях створення/перезапуску на тестовому деплої.
 
-Поточний демо-сервіс розгорнуто на Render + Neon PostgreSQL за адресою [https://tripplanner-ai-8f3n.onrender.com](https://tripplanner-ai-8f3n.onrender.com) (`/health` повертає `200 OK`, `storage: "postgres"`, `ready: true`). Після публікації оновлень `plan-v8` у `main` Render автоматично виконує новий deploy; окремо для надсилання листів відновлення пароля в production налаштовується SMTP і підтверджена адреса відправника.
+Поточний демо-сервіс розгорнуто на Render + Neon PostgreSQL за адресою [https://tripplanner-ai-8f3n.onrender.com](https://tripplanner-ai-8f3n.onrender.com) (`/health` повертає `200 OK`, `storage: "postgres"`, `prompt_version: "plan-v8"`, `ai_mode: "live"`, `model: "nvidia/nemotron-3.5-super-vl-120b-a12b"`, `circuit_breaker: closed`; зовнішній `scripts/smoke.py` пройшов успішно). Окремо для надсилання листів відновлення пароля в production налаштовується SMTP і підтверджена адреса відправника.
 
 ## Безкоштовна SMTP-пошта для транзакційних листів
 
