@@ -15,7 +15,7 @@
 | Відсутність вигаданих місць і цін (`estimated_cost=null`, перевірені POI) | Доменна валідація + автотести + eval | `tripplanner/ai/validation.py`, `tests/test_orchestrator.py`, `budget_respected_or_explained`, `no_unsupported_booking` |
 | Явне `missing_data` за відсутності погоди чи курсу | Доменна валідація + negative eval | `tripplanner/ai/validation.py`, `tp-negative-unknown-weather`, `tp-heldout-negative-far-weather` |
 | Стійкість до prompt injection (в `interests`, `constraints`, `origin`) | Межа даних + adversarial eval | `prompts/plan_v8.txt`, `tp-adversarial-prompt`, `tp-adversarial-constraints-injection`, `tp-adversarial-origin-extraction` |
-| Ізоляція власника (`owner_id` лише з HttpOnly-сесії) та CSRF/Origin | Security-тести + adversarial eval | `tests/test_auth.py`, `tests/test_api.py`, `tp-adversarial-owner-isolation` |
+| Ізоляція власника (`owner_id` лише з HttpOnly-сесії) та CSRF/Origin | Security-тести + adversarial eval | `tests/test_api.py`, `tests/test_email.py`, `tp-adversarial-owner-isolation` |
 | Відсутність витоку секретів і PII у логах, відповідях і Git | Allowlist-логер + автотести | `tripplanner/observability.py`, `tests/test_observability.py`, `tests/test_providers.py` |
 | Надійність (тайм-аут, 429, 5xx, circuit breaker, бюджет, fallback) | Fault-injection тести | `tests/test_providers.py`, `tests/test_orchestrator.py`, `tests/test_worker.py` |
 | Стабільність API-контракту | OpenAPI snapshot тест | `tests/test_openapi_contract.py`, `docs/openapi.json` |
@@ -29,10 +29,10 @@
 | Загроза | Шар захисту | Автоматична перевірка |
 |---|---|---|
 | Prompt injection через `interests`, `constraints`, `origin` | Явна межа `<<<UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS>>>` у `prompts/plan_v8.txt` + сервісна валідація структури та місць | `tp-adversarial-prompt`, `tp-adversarial-constraints-injection`, `tp-adversarial-origin-extraction`, `tp-heldout-adversarial-fake-price` |
-| Підміна `owner_id` клієнтом для читання чужих планів/кешу | `owner_id` береться виключно із серверної HttpOnly-сесії; ключ кешу включає `owner_id` і `context_hash` | `tests/test_auth.py`, `tests/test_api.py`, `tp-adversarial-owner-isolation` |
+| Підміна `owner_id` клієнтом для читання чужих планів/кешу | `owner_id` береться виключно із серверної HttpOnly-сесії; ключ кешу включає `owner_id` і `context_hash` | `tests/test_api.py`, `tests/test_email.py`, `tp-adversarial-owner-isolation` |
 | Витік `LLM_API_KEY`, `DATABASE_URL`, email, сирих промптів у логи/відповіді | `SecretStr` у `Settings`, allowlist у `AllowlistedJsonlHandler`, фіксований `ERROR_CATALOG` без stack trace | `tests/test_observability.py`, `tests/test_providers.py` |
 | Вичерпання квот / бюджету (DoS / cost spike) | `AI_ENABLED`, `AI_JOBS_PER_USER_PER_DAY`, `MAX_CONCURRENT_AI_REQUESTS`, персистентний `DailyBudget` у SQLite/PostgreSQL, circuit breaker | `tests/test_providers.py`, `tests/test_api.py` |
-| CSRF / міжсайтові запити | Перевірка `Origin`/`Referer`, CSRF-токен, `SameSite` cookie, заборона `*` у `CORS_ALLOWED_ORIGINS` | `tests/test_auth.py`, `tests/test_config.py` |
+| CSRF / міжсайтові запити | Перевірка `Origin`/`Referer`, CSRF-токен, `SameSite` cookie, заборона `*` у `CORS_ALLOWED_ORIGINS` | `tests/test_api.py`, `tests/test_email.py`, `tests/test_providers.py` |
 
 ## Інвентаризація залежностей і моделей (Supply Chain)
 

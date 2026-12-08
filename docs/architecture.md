@@ -51,7 +51,7 @@ flowchart TB
     Orchestrator --> Gateway[ProviderGateway]
     Gateway --> Provider[PlanProvider]
     Orchestrator --> Cache[Owner-scoped plan cache]
-    Web -->|edit / export| Plans[Plan API]
+    API -->|edit / export| Plans[Plan API]
     Plans -->|owner check / revision transaction| DB
     Provider --> Mock[MockProvider]
     Provider --> Compat[OpenAI-сумісний провайдер]

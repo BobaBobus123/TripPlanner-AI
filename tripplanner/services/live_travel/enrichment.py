@@ -1,3 +1,4 @@
+import logging
 import math
 import re
 from datetime import date, datetime
@@ -23,6 +24,8 @@ from tripplanner.services.live_travel.helpers import (
     _valid_coordinates,
     _validate_coordinates,
 )
+
+logger = logging.getLogger("tripplanner.live_travel")
 
 
 class EnrichmentMixin:
@@ -122,7 +125,7 @@ class EnrichmentMixin:
                                 raw_ex_date, "%d.%m.%Y"
                             ).date()
                         except ValueError:
-                            pass
+                            logger.debug("Skipping unparseable NBU exchange date")
             from_uah = uah_per_code.get(request.currency)
             to_uah = uah_per_code.get(target_currency)
             if from_uah is None or to_uah is None or to_uah <= 0:
@@ -177,8 +180,8 @@ class EnrichmentMixin:
                     if sorted_codes:
                         currency = sorted_codes[0].upper()
                 guide = self._parse_country_guide(payload)
-        except (httpx.HTTPError, TypeError, ValueError, ValidationError):
-            pass
+        except (httpx.HTTPError, TypeError, ValueError, ValidationError) as exc:
+            logger.debug("Country details lookup skipped: %s", type(exc).__name__)
         return currency or known.get(country_code), guide
 
     @staticmethod
