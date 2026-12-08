@@ -571,3 +571,11 @@ def test_domain_validation_retry_includes_specific_place_name_detail() -> None:
     assert len(result.days) == 2
     assert len(provider.prompts) == 2
     assert "unknown place_name 'Invented Place Name'" in provider.prompts[1]
+
+
+def test_versioned_plan_draft_schema_file_matches_model() -> None:
+    from tripplanner.ai.prompt import SCHEMA_PATH, llm_output_json_schema
+
+    assert SCHEMA_PATH.exists()
+    on_disk = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    assert on_disk == llm_output_json_schema()

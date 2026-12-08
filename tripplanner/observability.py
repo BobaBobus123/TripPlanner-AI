@@ -61,6 +61,21 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
             "cache_hit": "bool",
         },
     ),
+    "AI plan generation failed": (
+        "ai_plan_failed",
+        {
+            "request_id": "uuid",
+            "prompt_version": "prompt_version",
+            "provider": "provider",
+            "model": "model",
+            "status": "code",
+            "error_type": "code",
+            "cache_hit": "bool",
+            "total_duration_ms": "number",
+            "validation_attempt": "int",
+            "context_hash": "hash",
+        },
+    ),
     "Trip planning job failed": (
         "trip_planning_job_failed",
         {

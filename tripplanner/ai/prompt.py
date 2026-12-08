@@ -7,7 +7,9 @@ from tripplanner.ai.context import BuiltContext
 from tripplanner.models import PlanDraft
 
 PROMPT_VERSION = "plan-v8"
+SCHEMA_VERSION = "plan-draft-v8"
 PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "plan_v8.txt"
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "plan_draft_v8.json"
 
 
 def llm_output_json_schema() -> dict[str, object]:
@@ -44,10 +46,19 @@ def _describe_required_schedule(serialized_data: str) -> str:
 
 
 class PromptRenderer:
-    def __init__(self, template_path: Path = PROMPT_PATH) -> None:
+    def __init__(
+        self,
+        template_path: Path = PROMPT_PATH,
+        schema_path: Path = SCHEMA_PATH,
+    ) -> None:
         self._template = Template(template_path.read_text(encoding="utf-8"))
+        schema_obj = (
+            json.loads(schema_path.read_text(encoding="utf-8"))
+            if schema_path.exists()
+            else llm_output_json_schema()
+        )
         self._schema_json = json.dumps(
-            llm_output_json_schema(), ensure_ascii=False, separators=(",", ":")
+            schema_obj, ensure_ascii=False, separators=(",", ":")
         )
 
     def render(self, context: BuiltContext, validation_feedback: str = "") -> str:

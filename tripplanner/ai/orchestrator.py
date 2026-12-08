@@ -177,6 +177,13 @@ class PlanOrchestrator:
                         exc.code.value,
                         request_id=correlation_id,
                     )
+                self._log_failure(
+                    correlation_id=correlation_id,
+                    error_type=exc.code.value,
+                    started=started,
+                    attempt=attempt + 1,
+                    context_hash=context.context_hash,
+                )
                 raise
             except (ValidationError, json.JSONDecodeError) as exc:
                 if isinstance(exc, ValidationError):
@@ -201,12 +208,26 @@ class PlanOrchestrator:
                             "schema_validation_failed",
                             request_id=correlation_id,
                         )
+                    self._log_failure(
+                        correlation_id=correlation_id,
+                        error_type=ErrorCode.INVALID_OUTPUT.value,
+                        started=started,
+                        attempt=attempt + 1,
+                        context_hash=context.context_hash,
+                    )
                     raise TripPlannerError(
                         ErrorCode.INVALID_OUTPUT, detail=feedback
                     ) from None
                 continue
             except TripPlannerError as exc:
                 if exc.code != ErrorCode.INVALID_OUTPUT:
+                    self._log_failure(
+                        correlation_id=correlation_id,
+                        error_type=exc.code.value,
+                        started=started,
+                        attempt=attempt + 1,
+                        context_hash=context.context_hash,
+                    )
                     raise
                 expected_dates_csv = ", ".join(
                     (request.start_date + timedelta(days=offset)).isoformat()
@@ -232,6 +253,13 @@ class PlanOrchestrator:
                             "domain_validation_failed",
                             request_id=correlation_id,
                         )
+                    self._log_failure(
+                        correlation_id=correlation_id,
+                        error_type=ErrorCode.INVALID_OUTPUT.value,
+                        started=started,
+                        attempt=attempt + 1,
+                        context_hash=context.context_hash,
+                    )
                     raise TripPlannerError(
                         ErrorCode.INVALID_OUTPUT, detail=exc.detail
                     ) from None
@@ -271,6 +299,31 @@ class PlanOrchestrator:
             return plan
 
         raise TripPlannerError(ErrorCode.INVALID_OUTPUT)
+
+    def _log_failure(
+        self,
+        *,
+        correlation_id: str,
+        error_type: str,
+        started: float,
+        attempt: int,
+        context_hash: str,
+    ) -> None:
+        logger.warning(
+            "AI plan generation failed",
+            extra={
+                "request_id": correlation_id,
+                "prompt_version": PROMPT_VERSION,
+                "provider": self._settings.default_provider_mode,
+                "model": self._provider_fingerprint,
+                "status": "error",
+                "error_type": error_type,
+                "cache_hit": False,
+                "total_duration_ms": round((perf_counter() - started) * 1000, 2),
+                "validation_attempt": attempt,
+                "context_hash": context_hash,
+            },
+        )
 
     def _cache_key(self, owner_id: str, context_hash: str) -> str:
         schema_hash = hashlib.sha256(

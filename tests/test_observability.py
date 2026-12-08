@@ -191,3 +191,44 @@ def test_ai_plan_cache_hit_event_logs_allowlisted_fields(tmp_path) -> None:
     assert payload["model"] == "openai_compat"
     assert "secret" not in payload
     assert "nvapi-must-not-leak" not in raw
+
+
+def test_ai_plan_failed_event_logs_all_required_error_fields_without_secrets(tmp_path) -> None:
+    path = tmp_path / "logs" / "app.jsonl"
+    handler = AllowlistedJsonlHandler(path, max_bytes=4096, backup_count=2)
+    record = logging.LogRecord(
+        name="tripplanner.ai",
+        level=logging.WARNING,
+        pathname=__file__,
+        lineno=1,
+        msg="AI plan generation failed",
+        args=(),
+        exc_info=None,
+    )
+    record.request_id = "11111111-2222-3333-4444-555555555555"
+    record.prompt_version = "plan-v8"
+    record.provider = "openai_compat"
+    record.model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    record.status = "error"
+    record.error_type = "provider_timeout"
+    record.cache_hit = False
+    record.total_duration_ms = 30120.4
+    record.validation_attempt = 1
+    record.context_hash = "e" * 64
+    record.api_key = "nvapi-secret-leak"
+
+    handler.emit(record)
+    handler.close()
+    raw = path.read_text(encoding="utf-8").strip()
+    payload = json.loads(raw)
+
+    assert payload["event"] == "ai_plan_failed"
+    assert payload["request_id"] == "11111111-2222-3333-4444-555555555555"
+    assert payload["prompt_version"] == "plan-v8"
+    assert payload["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert payload["status"] == "error"
+    assert payload["error_type"] == "provider_timeout"
+    assert payload["cache_hit"] is False
+    assert payload["total_duration_ms"] == 30120.4
+    assert "api_key" not in payload
+    assert "nvapi-secret-leak" not in raw
