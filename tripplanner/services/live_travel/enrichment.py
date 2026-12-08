@@ -14,6 +14,7 @@ from tripplanner.models import (
     CountryGuide,
     CurrencyConversion,
     LivePlace,
+    PlanRequest,
     PublicHoliday,
     WalkingEstimate,
 )
