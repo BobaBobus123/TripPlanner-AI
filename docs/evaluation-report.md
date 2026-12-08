@@ -73,7 +73,7 @@
 - **Основний набір (`eval/cases.json`, 21 кейс, `k=3`):** **21/21 `pass^3` (100%)**, 4 231.55 ms загалом; звіт [evaluation-run-mock-2026-12-07.json](evaluation-run-mock-2026-12-07.json)
 - **Відкладений набір (`eval/heldout.json`, 3 кейси, `k=3`):** **3/3 `pass^3` (100%)**; звіт [evaluation-run-heldout-mock-2026-12-07.json](evaluation-run-heldout-mock-2026-12-07.json)
 - **Порівняння `compare_eval` (`plan-v7` vs `plan-v8`, `--fail-on-regression`):** `baseline=20/20`, `candidate=21/21`, `shared=20`, **0 регресій**, додано `tp-adversarial-origin-extraction`
-- **Автоматизовані тести (`python -m pytest -q`):** **156 passed, 0 failed** (включно з OpenAPI snapshot, `schemas/plan_draft_v8.json`, розділенням ролей `system`/`user`, негативними контролями eval-перевірок, fault-injection, observability allowlist + `ai_plan_failed`, Nemotron `enable_thinking=false`, auth/CSRF/owner isolation)
+- **Автоматизовані тести (`python -m pytest -q`):** **161 passed, 0 failed** (включно з OpenAPI snapshot, `schemas/plan_draft_v8.json`, розділенням ролей `system`/`user`, негативними контролями eval-перевірок, fault-injection, observability allowlist + `ai_plan_failed`, Nemotron `enable_thinking=false`, auth/CSRF/owner isolation та захистом dev-посилань у production)
 - **Локальний smoke-тест (`python scripts/smoke.py`):** **PASSED** (`/health`, 401 без сесії, повний цикл job, експорт MD/JSON, 422, очищення, перевірка `logs/app.jsonl` без секретів/PII)
 
 ## 4. Результати за кожним кейсом

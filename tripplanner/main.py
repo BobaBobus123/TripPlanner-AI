@@ -130,7 +130,7 @@ def create_app(
     commit_hash = _commit_hash()
     database = (
         PostgresDatabase(app_settings)
-        if app_settings.storage_backend == "postgres"
+        if store is None and app_settings.storage_backend == "postgres"
         else None
     )
     repository = store or (
@@ -298,6 +298,8 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
         if request.url.path.startswith("/assets/"):
             response.headers.setdefault("Cache-Control", "no-cache, must-revalidate")
         return response
@@ -423,14 +425,19 @@ def create_app(
             path="/",
         )
 
+    expose_dev_email_links = (
+        app_settings.email_backend == "development"
+        and app_settings.app_env != "production"
+    )
+
     def make_verification_url(token: str) -> str:
-        if app_settings.email_backend == "development":
+        if expose_dev_email_links:
             return f"/verify-email#token={quote(token, safe='')}"
         base_url = str(app_settings.public_base_url).rstrip("/")
         return f"{base_url}/verify-email#token={quote(token, safe='')}"
 
     def make_password_reset_url(token: str) -> str:
-        if app_settings.email_backend == "development":
+        if expose_dev_email_links:
             return f"/reset-password#token={quote(token, safe='')}"
         base_url = str(app_settings.public_base_url).rstrip("/")
         return f"{base_url}/reset-password#token={quote(token, safe='')}"
@@ -439,7 +446,7 @@ def create_app(
         token = await app.state.auth_service.issue_email_verification(user["id"])
         verification_url = make_verification_url(token)
         await app.state.email_sender.send_verification(user["email"], verification_url)
-        if app_settings.email_backend == "development":
+        if expose_dev_email_links:
             return verification_url
         return None
 
@@ -486,10 +493,12 @@ def create_app(
         verification_url = None
         if user is not None and not user.get("email_verified", False):
             verification_url = await send_verification(user)
+        elif expose_dev_email_links:
+            verification_url = make_verification_url(uuid4().hex)
         return {
             "message": "Якщо для цієї адреси є непідтверджений обліковий запис, ми надіслали лист.",
             "verification_url": verification_url,
-            "development_only": app_settings.email_backend == "development",
+            "development_only": expose_dev_email_links,
         }
 
     @app.post(
@@ -516,14 +525,14 @@ def create_app(
             await app.state.email_sender.send_password_reset(
                 user["email"], reset_url
             )
-            if app_settings.email_backend != "development":
+            if not expose_dev_email_links:
                 reset_url = None
-        elif app_settings.email_backend == "development":
+        elif expose_dev_email_links:
             reset_url = make_password_reset_url(uuid4().hex)
         return {
             "message": "Якщо обліковий запис із цією адресою існує, ми надіслали інструкцію з відновлення.",
             "reset_url": reset_url,
-            "development_only": app_settings.email_backend == "development",
+            "development_only": expose_dev_email_links,
         }
 
     @app.post(

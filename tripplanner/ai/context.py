@@ -51,8 +51,26 @@ class ContextBuilder:
                 "accommodation_type": request.accommodation_type,
             },
         }
+        truncated = False
         if live_info:
-            data["live_information"] = live_info
+            candidate_with_live = {**data, "live_information": live_info}
+            if self._estimate_tokens(self._serialize(candidate_with_live)) <= self._token_budget:
+                data["live_information"] = live_info
+            else:
+                compact_live = {
+                    key: live_info[key]
+                    for key in ("attractions", "weather", "budget_conversion")
+                    if key in live_info and live_info[key]
+                }
+                if (
+                    compact_live
+                    and self._estimate_tokens(
+                        self._serialize({**data, "live_information": compact_live})
+                    )
+                    <= self._token_budget
+                ):
+                    data["live_information"] = compact_live
+                truncated = True
         core_text = self._serialize(data)
         if self._estimate_tokens(core_text) > self._token_budget:
             raise TripPlannerError(ErrorCode.INVALID_REQUEST)
@@ -63,7 +81,6 @@ class ContextBuilder:
             "travel_style": request.travel_style,
             "accommodation_type": request.accommodation_type,
         }
-        truncated = False
         preference_layers = (
             ("interests", request.interests),
             ("constraints", request.constraints),
@@ -90,7 +107,10 @@ class ContextBuilder:
             if included_preferences[key]
         )
         serialized = self._serialize(data)
-        included_layers = ("trip", *preference_layers_included)
+        base_layers = (
+            ("trip", "live_information") if "live_information" in data else ("trip",)
+        )
+        included_layers = (*base_layers, *preference_layers_included)
         context_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
         token_count = self._estimate_tokens(serialized)
         logger.info(

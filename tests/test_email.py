@@ -323,3 +323,76 @@ def test_password_reset_is_generic_one_time_and_revokes_old_sessions() -> None:
     assert replay.json()["error"]["code"] == "invalid_password_reset_token"
     assert old_password_login.status_code == 401
     assert new_password_login.status_code == 200
+
+
+def test_production_never_exposes_dev_reset_or_verification_links() -> None:
+    from tripplanner.storage.store import MemoryTripPlannerStore
+
+    mailer = CapturingMailer()
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        storage_backend="postgres",
+        database_url="postgresql://user:password@localhost/tripplanner",
+        public_base_url="https://tripplanner.example.com",
+        email_backend="development",
+        provider="mock",
+    )
+    app = create_app(settings, store=MemoryTripPlannerStore(), email_sender=mailer)
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={"email": "victim@example.com", "password": "strong-password-123"},
+        )
+        reset_existing = client.post(
+            "/api/v1/auth/password-reset",
+            json={"email": "victim@example.com"},
+        )
+        reset_unknown = client.post(
+            "/api/v1/auth/password-reset",
+            json={"email": "nobody@example.com"},
+        )
+        resend_existing = client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "victim@example.com"},
+        )
+        resend_unknown = client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "nobody@example.com"},
+        )
+
+    assert reg.status_code == 201
+    assert reg.headers["x-content-type-options"] == "nosniff"
+    assert reg.headers["x-frame-options"] == "DENY"
+    assert reset_existing.status_code == reset_unknown.status_code == 200
+    assert reset_existing.json()["reset_url"] is None
+    assert reset_unknown.json()["reset_url"] is None
+    assert reset_existing.json()["development_only"] is False
+    assert resend_existing.status_code == resend_unknown.status_code == 200
+    assert resend_existing.json()["verification_url"] is None
+    assert resend_unknown.json()["verification_url"] is None
+    assert resend_existing.json()["development_only"] is False
+
+
+def test_resend_verification_does_not_enumerate_emails_in_dev() -> None:
+    mailer = CapturingMailer()
+    app = create_app(email_sender=mailer)
+    with TestClient(app) as client:
+        client.post(
+            "/api/v1/auth/register",
+            json={"email": "known@example.com", "password": "strong-password-123"},
+        )
+        known = client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "known@example.com"},
+        )
+        unknown = client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "unknown@example.com"},
+        )
+
+    assert known.status_code == unknown.status_code == 200
+    assert known.json()["message"] == unknown.json()["message"]
+    assert known.json()["verification_url"] is not None
+    assert unknown.json()["verification_url"] is not None
+    assert known.json()["development_only"] is True

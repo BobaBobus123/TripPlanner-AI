@@ -3,8 +3,9 @@ from datetime import timedelta
 import httpx
 from pydantic import SecretStr
 
+from tripplanner.ai.prompt import llm_output_json_schema
 from tripplanner.config import Settings
-from tripplanner.models import PlanDraft, PlanRequest
+from tripplanner.models import PlanRequest
 from tripplanner.providers.openai_compat import OpenAICompatProvider
 
 
@@ -26,7 +27,7 @@ class OllamaProvider(OpenAICompatProvider):
         )
 
     def _response_format(self, request: PlanRequest) -> dict[str, object]:
-        schema = PlanDraft.model_json_schema()
+        schema = llm_output_json_schema()
         properties = schema["properties"]
         day_count = (request.end_date - request.start_date).days + 1
         dates = [
@@ -55,7 +56,6 @@ class OllamaProvider(OpenAICompatProvider):
             },
             "maxItems": 5,
         }
-        properties["live_info"] = {"type": "null"}
         schema["required"] = list(properties)
         day_schema["required"] = list(day_properties)
         day_properties["date"]["enum"] = dates

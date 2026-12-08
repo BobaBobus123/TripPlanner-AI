@@ -147,9 +147,19 @@ class PlanOrchestrator:
         for attempt in range(2):
             prompt = self._prompt_renderer.render(context, feedback)
             estimated_input_tokens = max(1, math.ceil(len(prompt) / 4))
-            await self._budget.reserve_async(
-                estimated_input_tokens, self._settings.max_output_tokens
-            )
+            try:
+                await self._budget.reserve_async(
+                    estimated_input_tokens, self._settings.max_output_tokens
+                )
+            except TripPlannerError as exc:
+                self._log_failure(
+                    correlation_id=correlation_id,
+                    error_type=exc.code.value,
+                    started=started,
+                    attempt=attempt + 1,
+                    context_hash=context.context_hash,
+                )
+                raise
             try:
                 if on_stage is not None:
                     await on_stage("generating", "Створюємо маршрут за вашими побажаннями.")

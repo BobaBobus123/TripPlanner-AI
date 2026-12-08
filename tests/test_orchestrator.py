@@ -579,3 +579,44 @@ def test_versioned_plan_draft_schema_file_matches_model() -> None:
     assert SCHEMA_PATH.exists()
     on_disk = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     assert on_disk == llm_output_json_schema()
+
+
+def test_daily_budget_exceeded_logs_ai_plan_failed(caplog) -> None:
+    settings = Settings(
+        _env_file=None,
+        daily_budget_usd="0.0001",
+        input_cost_per_million_tokens="10.0",
+        output_cost_per_million_tokens="10.0",
+    )
+    provider = SequenceProvider([valid_draft()])
+    orchestrator = PlanOrchestrator(provider, settings, DailyBudget(settings))
+
+    with caplog.at_level("WARNING", logger="tripplanner.ai"):
+        with pytest.raises(TripPlannerError) as exc_info:
+            asyncio.run(orchestrator.create(plan_request(), request_id="req-budget-1"))
+
+    assert exc_info.value.code == ErrorCode.DAILY_BUDGET_EXCEEDED
+    failed_records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "AI plan generation failed"
+    ]
+    assert len(failed_records) == 1
+    assert failed_records[0].request_id == "req-budget-1"
+    assert failed_records[0].error_type == "daily_budget_exceeded"
+    assert failed_records[0].status == "error"
+
+
+def test_context_builder_trims_oversized_live_information_instead_of_rejecting() -> None:
+    builder = ContextBuilder(token_budget=180)
+    oversized_live = {
+        "attractions": [{"name": "Rynok Square", "category": "historic"}],
+        "city_summary": {"title": "Lviv", "extract": "X" * 2000},
+    }
+
+    built = builder.build(plan_request(), live_info=oversized_live)
+
+    assert built.truncated is True
+    assert "live_information" in built.included_layers
+    assert "Rynok Square" in built.serialized_data
+    assert "X" * 100 not in built.serialized_data

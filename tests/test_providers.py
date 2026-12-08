@@ -613,3 +613,13 @@ def test_openai_compat_splits_system_instructions_and_untrusted_user_data() -> N
     assert "UNTRUSTED_USER_DATA_BEGIN" not in messages[0]["content"]
     assert messages[1]["role"] == "user"
     assert messages[1]["content"].startswith("<<<UNTRUSTED_USER_DATA_BEGIN:")
+
+
+def test_ollama_schema_omits_server_only_live_info() -> None:
+    settings = Settings(_env_file=None, provider="ollama")
+    schema = OllamaProvider(settings)._response_format(make_request())["json_schema"][
+        "schema"
+    ]
+
+    assert "live_info" not in schema["properties"]
+    assert "live_info" not in schema["required"]

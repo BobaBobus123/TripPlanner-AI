@@ -4,7 +4,7 @@
 
 ## Поточний результат
 
-Реалізовано український шлях користувача: реєстрація/вхід → покрокове заповнення → довговічне завдання → реальні повідомлення етапів через SSE → результат і список збережених подорожей. На сторінці результату план можна відредагувати, перевірити/відновити його версії та експортувати в Markdown або JSON чи надрукувати. Локально використовуються mock-провайдер і файлова SQLite-база; для production доступний PostgreSQL.
+Реалізовано український шлях користувача: реєстрація/вхід → покрокове заповнення → довговічне завдання → реальні повідомлення етапів через SSE → результат і список збережених подорожей. На сторінці результату план можна відредагувати, перевірити/відновити його версії та експортувати в Markdown, JSON або iCalendar (`.ics`) чи надрукувати. Локально використовуються mock-провайдер і файлова SQLite-база; для production доступний PostgreSQL.
 
 ## Основні матеріали
 
@@ -28,7 +28,7 @@
 2. **Вхід без витоку доступу:** спроба викликати захищений API без сесії повертає `401 unauthorized`; зареєструйтеся на `/register` та увійдіть на `/login` (HttpOnly cookie + CSRF-захист).
 3. **Основний сценарій генерації:** перейдіть на `/new`, натисніть «Заповнити приклад: Львів» (або введіть своє місто, дати, бюджет та інтереси), пройдіть кроки «Подорож» → «Побажання» → «Перевірка» та натисніть «Створити план». Спостерігайте реальні етапи задачі (`preparing` → `generating` → `validating` → `completed`) через SSE.
 4. **Результат, прозорість джерел і редагування:** на `/trips/{id}` перегляньте маршрут по днях із перевіреними назвами місць, серверним розподілом денного бюджету, погодою/валютою та явним блоком неперевірених даних (`missing_data`). Відредагуйте активність (збережеться нова ревізія версії `v2`), перевірте відновлення попередньої версії та експорт у Markdown / JSON / `.ics`.
-5. **Обмеження та контрольовані помилки:** введіть некоректні дані (наприклад, дату завершення раніше початку або бюджет `0`) — застосунок повертає `422 invalid_request` ще до виклику моделі; для перевірки відмовостійкості встановіть `MOCK_FAILURE_MODE=timeout|rate_limit|invalid_json` або запустіть `python -m pytest -q` і `python eval\run.py --k 3`.
+5. **Обмеження та контрольовані помилки:** введіть некоректні дані (наприклад, дату завершення раніше початку або бюджет `0`) — застосунок повертає `422 invalid_request` ще до виклику моделі; для перевірки відмовостійкості встановіть `MOCK_FAILURE_MODE=timeout|rate_limit|invalid_json` або запустіть `python -m pytest -q` і `python eval/run.py --k 3`.
 
 ## Відомі обмеження
 
@@ -48,7 +48,7 @@ Render запускає рівно один вебпроцес без `--reload`
 ### Налаштування Render
 
 1. Створіть PostgreSQL у Neon або сумісному сервісі та збережіть connection string як секрет.
-2. У Render створіть **Web Service** з цього репозиторію, Python runtime 3.11, Build Command `pip install -r requirements.txt`, Start Command `uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT --no-access-log`, Health Check Path `/health/ready`. Render встановить `PORT`; один екземпляр Web Service використовує SQLite тільки локально, а в production обов’язковий PostgreSQL.
+2. У Render створіть **Web Service** з цього репозиторію, Python runtime 3.11, Build Command `pip install -r requirements.txt`, Start Command `uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=* --no-access-log`, Health Check Path `/health/ready`. Render встановить `PORT`; один екземпляр Web Service використовує SQLite тільки локально, а в production обов’язковий PostgreSQL.
 3. Додайте production змінні з таблиці нижче. Для хмарної генерації виберіть `LLM_PROVIDER=openai_compat`, NVIDIA NIM endpoint або інший OpenAI-сумісний endpoint та окремий `LLM_API_KEY`. Встановіть `OPENAI_COMPAT_FREE_TIER=true` лише якщо саме ваш акаунт/модель справді мають безкоштовний тариф; для платного тарифу встановіть `false` і введіть актуальні ціни токенів. Smoke-тест примусово перемикає свій тимчасовий акаунт на `mock`, не витрачаючи хмарні токени.
 4. Натисніть **Create Web Service**. Після старту перевірте `/health`, `/health/ready`, увійдіть, створіть план та перегляньте Render **Logs**. Деталі ефемерного диска, sleep, перерваних завдань, оновлення й відкату — у [docs/deployment.md](docs/deployment.md).
 
@@ -101,36 +101,27 @@ Render запускає рівно один вебпроцес без `--reload`
 
 ### Тести та smoke-перевірка Render
 
-```powershell
+```bash
 python -m pytest -q
-python eval\run.py --k 3
-python scripts\smoke.py https://<сервіс>.onrender.com
+python eval/run.py --k 3
+python scripts/smoke.py https://<сервіс>.onrender.com
 ```
 
 Smoke перевіряє `/health`, `/health/ready`, відмову без авторизованої сесії, тестовий вхід, створення та polling одного mock-плану, експорт Markdown/JSON і контрольований `422`. При успіху тестовий план і тимчасовий акаунт видаляються; якщо процес перервано до очищення, залишкові тестові дані потрібно видалити з БД.
 
-### Чистий запуск, commit і push
+### Перевірка перед розгортанням і відкат
 
-```powershell
+```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Linux/macOS:        source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
-python eval\run.py --k 3
+python eval/run.py --k 3
 python -m uvicorn tripplanner.main:app --host 127.0.0.1 --port 8000
 ```
 
-В іншому терміналі перевірте `http://127.0.0.1:8000/health` і UI; зупиніть локальний сервер `Ctrl+C`, перевірте `git status --short`, що `.env`, БД, логи та `.venv` не відстежуються, а потім:
-
-```powershell
-git diff --check
-git status --short
-git add <перевірені файли>
-git commit -m "Prepare TripPlanner for Render deployment"
-git push
-```
-
-Після deploy перевірте Render Logs і smoke-тест. Для відкату в Render відкрийте **Events/Deploys**, виберіть останній робочий deploy та використайте **Rollback**; не відкочуйте/не видаляйте PostgreSQL разом із кодом.
+Після deploy перевірте `/health`, Render **Logs** і зовнішній `scripts/smoke.py`. Для відкату в Render відкрийте **Events/Deploys**, виберіть останній робочий deploy та використайте **Rollback**; не відкочуйте/не видаляйте PostgreSQL разом із кодом.
 
 ## Локальний запуск
 
@@ -196,7 +187,7 @@ Mock формує маршрути з перевірених місць у ло�
 
 ### Локальна генерація через Ollama
 
-У застосунку є режим Ollama, який викликає модель на комп’ютері через локальний OpenAI-сумісний endpoint. На цьому комп’ютері перевірена модель `qwen2.5:3b`; Ollama показує її розмір як 1,9 ГБ, і повторно завантажувати її не потрібно.
+У застосунку є режим Ollama, який викликає модель локально через OpenAI-сумісний endpoint. Типова перевірена компактна модель — `qwen2.5:3b` (~1,9 ГБ; завантажується командою `ollama pull qwen2.5:3b`).
 
 1. Перевірте значення `OLLAMA_BASE_URL=http://127.0.0.1:11434/v1` та `OLLAMA_MODEL=qwen2.5:3b` у серверному `.env`.
 2. Переконайтеся, що Ollama запущена на тому самому комп’ютері/сервері, де працює TripPlanner, і що `ollama list` показує цю модель.
@@ -235,9 +226,9 @@ Mock формує маршрути з перевірених місць у ло�
 
 ## Перевірки
 
-```powershell
+```bash
 python -m pytest
-python eval\run.py --k 3
+python eval/run.py --k 3
 ```
 
 Тести й eval за замовчуванням працюють без реальних AI-запитів. Порівняння збережених eval-звітів описано в [документації оцінювання](docs/evaluation.md). Для Ollama задайте `OLLAMA_BASE_URL` і встановлену `OLLAMA_MODEL`, а потім виберіть її у своєму акаунті. Щоб автоматично використовувати хмарний OpenAI-сумісний endpoint як глобальний режим за замовчуванням, задайте `LLM_PROVIDER=openai_compat`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` і актуальні ціни токенів (або `OPENAI_COMPAT_FREE_TIER=true` для безкоштовного ліміту). Працюють NVIDIA NIM (`https://integrate.api.nvidia.com/v1`), Groq (`https://api.groq.com/openai/v1`), Google Gemini OpenAI-compat (`https://generativelanguage.googleapis.com/v1beta/openai/`), OpenRouter `:free` (`https://openrouter.ai/api/v1`) та інші сумісні сервіси; точний model ID і ліміти звіряйте у вибраного провайдера. Приклад наведено у файлі [.env.example](.env.example).
@@ -251,12 +242,12 @@ Neon — варіант безкоштовного PostgreSQL для навча�
 3. Скопіюйте `.env.example` у `.env` та задайте `STORAGE_BACKEND=postgres`, `DATABASE_URL=<connection string>`, `APP_ENV=development` для локального тесту.
 4. У першому терміналі запустіть API, у другому — worker:
 
-```powershell
-# Термінал 1: HTTP-сервер
-.\.venv311\Scripts\python.exe -m uvicorn tripplanner.main:app --host 127.0.0.1 --port 8000
+```bash
+# Термінал 1 (в активованому .venv): HTTP-сервер
+python -m uvicorn tripplanner.main:app --host 127.0.0.1 --port 8000
 
-# Термінал 2: фоновий обробник задач
-.\.venv311\Scripts\python.exe -m tripplanner.worker
+# Термінал 2 (в активованому .venv): фоновий обробник задач
+python -m tripplanner.worker
 ```
 
 Термінал worker залишається зайнятим — це нормально: процес працює у фоні й чекає на нові задачі. Після підключення з’явиться повідомлення `PostgreSQL job worker is ready and waiting for jobs`; готовий маршрут з’явиться у браузері, а не в терміналі worker. Під час обробки worker виводить етапи задачі. Якщо повідомлення про готовність не з’явилося, перевірте помилки підключення, `DATABASE_URL` і доступність PostgreSQL.
@@ -276,7 +267,7 @@ Neon — варіант безкоштовного PostgreSQL для навча�
 Команда вебсервісу:
 
 ```text
-uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT
+uvicorn tripplanner.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=* --no-access-log
 ```
 
 Створіть другий worker-сервіс із цього самого репозиторію та спільними змінними, але задайте команду:
@@ -297,8 +288,8 @@ python -m tripplanner.worker
 
 Офлайн-оцінювання (без HTTP і реального API). Результати зберігаються в каталозі `eval/runs/`, який ігнорується Git:
 
-```powershell
-python eval\run.py --k 3
+```bash
+python eval/run.py --k 3
 ```
 
 Для керованого відтворення або запису використовуйте `RECORDED_MODE=replay|record|passthrough`. Режим `record` локально зберігає хеш ключа та згенеровану відповідь. Використовуйте лише синтетичні дані й не публікуйте каталог `recordings/`.
