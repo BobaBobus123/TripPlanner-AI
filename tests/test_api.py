@@ -106,6 +106,7 @@ def _load_frontend_scripts(client: TestClient) -> str:
         "/assets/js/modules/guidance.js",
         "/assets/js/modules/icons.js",
         "/assets/js/modules/plan_editor.js",
+        "/assets/js/modules/plan_extras.js",
         "/assets/js/modules/plan_view.js",
         "/assets/js/modules/trips.js",
         "/assets/js/modules/wizard.js",
