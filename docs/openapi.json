@@ -1,6 +1,48 @@
 {
   "components": {
     "schemas": {
+      "AssistantCitation": {
+        "properties": {
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "integer"
+          },
+          "source_type": {
+            "enum": [
+              "itinerary",
+              "guide"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "source_type",
+          "title",
+          "section",
+          "score",
+          "excerpt"
+        ],
+        "title": "AssistantCitation",
+        "type": "object"
+      },
       "CitySummary": {
         "additionalProperties": false,
         "properties": {
@@ -1408,6 +1450,97 @@
         "title": "ResendVerificationRequest",
         "type": "object"
       },
+      "TripAskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "TripAskRequest",
+        "type": "object"
+      },
+      "TripAssistantResponse": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantCitation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "grounded": {
+            "title": "Grounded",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "missing_info": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Info",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt_version": {
+            "default": "trip-assistant-v1",
+            "title": "Prompt Version",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "retrieved_count": {
+            "title": "Retrieved Count",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "main",
+              "ollama",
+              "mock",
+              "fallback"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "question",
+          "grounded",
+          "answer",
+          "citations",
+          "missing_info",
+          "source",
+          "model",
+          "retrieved_count",
+          "latency_ms"
+        ],
+        "title": "TripAssistantResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2073,6 +2206,55 @@
           }
         },
         "summary": "Перевірити стан створення плану"
+      }
+    },
+    "/api/v1/jobs/{job_id}/ask": {
+      "post": {
+        "operationId": "ask_trip_assistant_api_v1_jobs__job_id__ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripAskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripAssistantResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Поставити запитання RAG-помічнику за маршрутом і довідником міста"
       }
     },
     "/api/v1/jobs/{job_id}/cancel": {

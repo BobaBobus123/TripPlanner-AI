@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from tripplanner.ai.assistant import TripAssistantService
 from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.circuit_breaker import CircuitBreaker
 from tripplanner.ai.gateway import ProviderGateway
@@ -34,6 +35,7 @@ from tripplanner.observability import (
 )
 from tripplanner.providers.factory import create_provider, provider_fingerprint
 from tripplanner.routes import (
+    build_assistant_router,
     build_auth_router,
     build_health_router,
     build_jobs_router,
@@ -73,6 +75,7 @@ SAFE_ERROR_FIELDS = {
     "plan_id",
     "days",
     "expected_version",
+    "question",
 }
 TERMINAL_JOB_STATUSES = {"completed", "failed", "cancelled", "interrupted"}
 PUBLIC_AUTH_PATHS = {
@@ -224,26 +227,34 @@ def create_app(
         )
         for mode in providers
     }
+    provider_gateways = {
+        mode: ProviderGateway(
+            selected_provider,
+            app_settings,
+            circuit_breakers[mode],
+            provider_semaphore,
+            deadline_seconds=(
+                app_settings.ollama_overall_deadline_seconds
+                if mode == "ollama"
+                else app_settings.overall_deadline_seconds
+            ),
+            breaker_store=repository,
+            provider_mode=mode,
+        )
+        for mode, selected_provider in providers.items()
+    }
+    budgets_by_mode = {
+        mode: (daily_budget if mode == "openai_compat" else zero_cost_budget)
+        for mode in providers
+    }
     orchestrators = {
         mode: PlanOrchestrator(
             selected_provider,
             app_settings,
-            daily_budget if mode == "openai_compat" else zero_cost_budget,
+            budgets_by_mode[mode],
             live_travel_service=live_travel_service,
             fallback_provider=providers["mock"] if mode != "mock" else None,
-            provider_gateway=ProviderGateway(
-                selected_provider,
-                app_settings,
-                circuit_breakers[mode],
-                provider_semaphore,
-                deadline_seconds=(
-                    app_settings.ollama_overall_deadline_seconds
-                    if mode == "ollama"
-                    else app_settings.overall_deadline_seconds
-                ),
-                breaker_store=repository,
-                provider_mode=mode,
-            ),
+            provider_gateway=provider_gateways[mode],
             overall_deadline_seconds=(
                 app_settings.ollama_overall_deadline_seconds
                 if mode == "ollama"
@@ -255,6 +266,12 @@ def create_app(
         for mode, selected_provider in providers.items()
     }
     orchestrator = orchestrators[app_settings.default_provider_mode]
+    assistant_service = TripAssistantService(
+        app_settings,
+        provider_gateways,
+        providers,
+        budgets_by_mode,
+    )
 
     app.state.settings = app_settings
     app.state.provider = provider
@@ -273,6 +290,7 @@ def create_app(
         else DevelopmentVerificationMailer()
     )
     app.state.plan_orchestrator = orchestrator
+    app.state.trip_assistant = assistant_service
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -330,6 +348,7 @@ def create_app(
     app.include_router(build_auth_router(app_settings, repository))
     app.include_router(build_settings_router(app_settings, repository))
     app.include_router(build_jobs_router(trip_planning_service))
+    app.include_router(build_assistant_router(repository, assistant_service))
 
     return app
 

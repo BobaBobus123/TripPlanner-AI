@@ -76,6 +76,34 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
             "context_hash": "hash",
         },
     ),
+    "AI assistant answered": (
+        "ai_assistant_completed",
+        {
+            "request_id": "uuid",
+            "prompt_version": "prompt_version",
+            "provider": "provider",
+            "model": "model",
+            "status": "code",
+            "grounded": "bool",
+            "retrieved_count": "int",
+            "cited_count": "int",
+            "input_tokens": "int",
+            "output_tokens": "int",
+            "latency_ms": "number",
+        },
+    ),
+    "AI assistant failed": (
+        "ai_assistant_failed",
+        {
+            "request_id": "uuid",
+            "prompt_version": "prompt_version",
+            "provider": "provider",
+            "status": "code",
+            "error_type": "code",
+            "retrieved_count": "int",
+            "latency_ms": "number",
+        },
+    ),
     "Trip planning job failed": (
         "trip_planning_job_failed",
         {
@@ -131,7 +159,7 @@ _SAFE_PROVIDERS = {
 }
 _FIELD_PATTERNS = {
     "hash": re.compile(r"[0-9a-f]{64}\Z"),
-    "prompt_version": re.compile(r"plan-v[0-9]{1,4}\Z"),
+    "prompt_version": re.compile(r"(?:plan|trip-assistant)-v[0-9]{1,4}\Z"),
     "code": re.compile(r"[a-z0-9_]{1,48}\Z"),
     "exception_type": re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z"),
     "model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{1,79}\Z"),

@@ -17,6 +17,7 @@ RUN python -m pip install --no-cache-dir -r requirements.lock
 COPY tripplanner ./tripplanner
 COPY prompts ./prompts
 COPY schemas ./schemas
+COPY data ./data
 
 USER app
 EXPOSE 8000

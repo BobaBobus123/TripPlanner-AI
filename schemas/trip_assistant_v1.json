@@ -1,0 +1,40 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "answer": {
+      "maxLength": 1500,
+      "minLength": 5,
+      "title": "Answer",
+      "type": "string"
+    },
+    "cited_source_ids": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "maxItems": 8,
+      "title": "Cited Source Ids",
+      "type": "array"
+    },
+    "grounded": {
+      "title": "Grounded",
+      "type": "boolean"
+    },
+    "missing_info": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Missing Info",
+      "type": "array"
+    }
+  },
+  "required": [
+    "grounded",
+    "answer",
+    "cited_source_ids",
+    "missing_info"
+  ],
+  "title": "TripAssistantDraft",
+  "type": "object"
+}
