@@ -480,9 +480,8 @@ export function createPlanRenderer({
         ? [plan.live_info.latitude, plan.live_info.longitude]
         : Array.from(coordsByPlace.values())[0].slice(0, 2);
       const leafletMap = window.L.map(mapCanvas, {scrollWheelZoom: false}).setView(center, 13);
-      window.L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-        attribution: "© OpenStreetMap contributors · © CARTO",
-        subdomains: "abcd",
+      window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "© OpenStreetMap contributors",
         maxZoom: 19
       }).addTo(leafletMap);
       const mapLayer = window.L.layerGroup().addTo(leafletMap);
