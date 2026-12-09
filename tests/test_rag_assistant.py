@@ -15,7 +15,7 @@ from tripplanner.ai.gateway import ProviderGateway
 from tripplanner.ai.rag import retrieve_chunks
 from tripplanner.config import Settings
 from tripplanner.main import create_app
-from tripplanner.models import ItineraryActivity, ItineraryDay, PlanResponse
+from tripplanner.models import ItineraryActivity, ItineraryDay, LiveTravelInfo, PlanResponse
 from tripplanner.providers.base import ProviderCompletion
 
 
@@ -128,15 +128,21 @@ def test_hybrid_retriever_returns_empty_for_unrelated_question() -> None:
 
 
 def test_rag_assistant_endpoint_answers_grounded_abstains_and_blocks_injection() -> None:
-    with TestClient(
-        create_app(
-            Settings(
-                storage_backend="memory",
-                llm_provider="mock",
-                worker_poll_seconds=0.05,
-            )
+    app = create_app(
+        Settings(
+            storage_backend="memory",
+            llm_provider="mock",
+            worker_poll_seconds=0.05,
         )
-    ) as client:
+    )
+
+    async def _fast_offline_live_info(request):
+        del request
+        return LiveTravelInfo()
+
+    app.state.live_travel_service.collect = _fast_offline_live_info
+
+    with TestClient(app) as client:
         csrf = _register_and_login(client, "rag-user@example.com")
         job_id = _create_completed_job(client, csrf, destination="Prague")
 
