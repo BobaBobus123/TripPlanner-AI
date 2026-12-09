@@ -101,6 +101,7 @@ def test_cors_configuration_rejects_wildcard_origins() -> None:
 def _load_frontend_scripts(client: TestClient) -> str:
     paths = [
         "/assets/js/app.js",
+        "/assets/js/modules/assistant.js",
         "/assets/js/modules/auth.js",
         "/assets/js/modules/constants.js",
         "/assets/js/modules/guidance.js",

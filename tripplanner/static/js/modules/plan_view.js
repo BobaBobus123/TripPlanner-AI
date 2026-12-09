@@ -8,6 +8,7 @@ import {
   resolvePlaceNames,
   weatherDescription,
 } from "./icons.js";
+import { renderTripAssistant } from "./assistant.js";
 import { renderInteractiveMap, renderPackingChecklist } from "./plan_extras.js";
 
 export function createPlanRenderer({
@@ -665,6 +666,7 @@ export function createPlanRenderer({
     }
 
     renderPackingChecklist(plan, jobId, target);
+    renderTripAssistant(plan, jobId, target, { apiFetch, requireLogin });
 
     const newPlan = document.createElement("a");
     newPlan.className = "button secondary small";
