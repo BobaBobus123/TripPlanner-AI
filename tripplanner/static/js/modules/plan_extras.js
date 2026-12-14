@@ -42,10 +42,25 @@ export function renderInteractiveMap(plan, placesByName, target) {
     ? [plan.live_info.latitude, plan.live_info.longitude]
     : Array.from(coordsByPlace.values())[0].slice(0, 2);
   const leafletMap = window.L.map(mapCanvas, { scrollWheelZoom: false }).setView(center, 13);
-  window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const primaryTiles = window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "© OpenStreetMap contributors",
     maxZoom: 19,
+    referrerPolicy: "strict-origin-when-cross-origin",
   }).addTo(leafletMap);
+  let tileErrors = 0;
+  let switchedToFallback = false;
+  primaryTiles.on("tileerror", () => {
+    tileErrors += 1;
+    if (tileErrors >= 3 && !switchedToFallback) {
+      switchedToFallback = true;
+      leafletMap.removeLayer(primaryTiles);
+      window.L.tileLayer("https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", {
+        attribution: "© OpenStreetMap contributors, HOT",
+        maxZoom: 19,
+        referrerPolicy: "strict-origin-when-cross-origin",
+      }).addTo(leafletMap);
+    }
+  });
   const mapLayer = window.L.layerGroup().addTo(leafletMap);
 
   updateMapForDay = (selectedKey) => {

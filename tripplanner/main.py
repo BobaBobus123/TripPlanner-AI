@@ -312,7 +312,12 @@ def create_app(
         request.state.request_id = request_id
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # Allow origin Referer on trip map pages for OpenStreetMap tile usage policy;
+        # keep strict no-referrer on API, auth, and token-bearing routes.
+        is_map_page = request.url.path == "/" or request.url.path.startswith("/trips")
+        response.headers["Referrer-Policy"] = (
+            "strict-origin-when-cross-origin" if is_map_page else "no-referrer"
+        )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         if request.url.path.startswith("/assets/"):

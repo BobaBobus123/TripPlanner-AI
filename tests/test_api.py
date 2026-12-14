@@ -425,6 +425,16 @@ def test_registration_allows_immediate_login_without_email_delivery() -> None:
     assert "samesite=lax" in cookie
 
 
+def test_map_page_allows_origin_referrer_for_osm_tiles_while_auth_blocks_it() -> None:
+    with TestClient(create_app(Settings(storage_backend="memory"))) as client:
+        trip_page = client.get("/trips/00000000-0000-0000-0000-000000000001")
+        reset_page = client.get("/reset-password?token=secret-token")
+    assert trip_page.status_code == 200
+    assert trip_page.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert reset_page.status_code == 200
+    assert reset_page.headers["referrer-policy"] == "no-referrer"
+
+
 def test_registration_accepts_six_character_password_and_rejects_five() -> None:
     with TestClient(create_app(Settings(storage_backend="memory"))) as client:
         too_short = client.post(
