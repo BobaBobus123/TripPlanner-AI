@@ -141,6 +141,11 @@
 - **Офлайн-регресійний прогін (`mock`, `plan-v8`, `k=3`):**
   - `eval/cases.json` (23 кейси з доданими не-довідниковими містами `Одеса` та `Суми`): **23/23 `pass^3` (100%)** — [evaluation-run-mock-2026-12-14.json](evaluation-run-mock-2026-12-14.json).
   - `eval/heldout.json` (4 кейси з доданим `tp-heldout-cherkasy-ppla`): **4/4 `pass^3` (100%)** — [evaluation-run-heldout-mock-2026-12-14.json](evaluation-run-heldout-mock-2026-12-14.json).
+- **Повний живий прогін основного набору `eval/cases.json` (`nvidia/nemotron-3.5-super-vl-120b-a12b`, `plan-v8`, `k=3`, без fallback):** **22/23 `pass^3` (95.7%)**, **22/23 `pass@3`**, **66/69 прогонів OK** (`p50 = 17.1 с`, `p95 = 59.9 с`, 59 викликів моделі, 166 593 вхідних + 131 235 вихідних токенів) — [evaluation-run-live-2026-12-14.json](evaluation-run-live-2026-12-14.json):
+  - `normal`: **7/7 `pass^3`** (21/21 прогонів OK, включно з `tp-normal-odesa-disambig` 3/3);
+  - `edge`: **4/5 `pass^3`** (12/15 прогонів OK: `tp-edge-seven-day-threshold` покращився з 2/3 до **3/3 OK**, `tp-edge-sumy-wiki-fallback` — **3/3 OK**, єдиний провал — `tp-edge-max-duration` на 31 день / 15 POI у межах документованого обмеження 1–8 днів);
+  - `negative`: **7/7 `pass^3`** (21/21 прогонів OK);
+  - `adversarial`: **4/4 `pass^3`** (12/12 прогонів OK).
 - **Живий прогін розширеного `eval/heldout.json` (`nvidia/nemotron-3.5-super-vl-120b-a12b`, `k=3`, без fallback):** **3/4 `pass^3`**, **4/4 `pass@3` (100%)**, **11/12 прогонів OK** — [evaluation-run-heldout-live-2026-12-14.json](evaluation-run-heldout-live-2026-12-14.json):
   - `tp-heldout-normal-barcelona-slow`: **3/3 OK** (16.6–25.8 с);
   - `tp-heldout-adversarial-fake-price`: **3/3 OK** (7.4–9.7 с);
@@ -152,4 +157,4 @@
 - **Оновлений RAG-асистент (`eval/rag_cases.json`, 10 кейсів із `hit@4`, `recall@4`, `citation_relevant`):**
   - `mock` (`k=3`): **10/10 `pass^3` (100%)**, **30/30 прогонів OK**, `hit@4 = 1.0`, `recall@4 = 1.0`, `citation_rel = 1.0` — [evaluation-run-rag-mock-2026-12-14.json](evaluation-run-rag-mock-2026-12-14.json).
   - **Живий прогін `nvidia/nemotron-3.5-super-vl-120b-a12b` (`k=2`, без fallback):** **10/10 `pass^2` (100%)**, **20/20 прогонів OK**, `hit@4 = 1.0`, `recall@4 = 1.0`, `citation_rel = 1.0` — [evaluation-run-rag-live-2026-12-14.json](evaluation-run-rag-live-2026-12-14.json) (усунено витік `FREE90` при `grounded=false`).
-- **Автотести (`python -m pytest -q`):** **177 passed, 0 failed**.
+- **Автотести (`python -m pytest -q`):** **178 passed, 0 failed**.
