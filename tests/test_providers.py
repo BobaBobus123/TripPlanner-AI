@@ -43,7 +43,8 @@ def test_openai_compatible_provider_sends_structured_request() -> None:
         assert request.url.path == "/v1/chat/completions"
         assert request.headers["Authorization"] == "Bearer test-key-never-log"
         body = json.loads(request.content)
-        assert body["response_format"] == {"type": "json_object"}
+        assert body["response_format"]["type"] == "json_schema"
+        assert body["response_format"]["json_schema"]["name"] == "itinerary_plan"
         assert body["messages"][0]["content"] == "safe prompt"
         return httpx.Response(
             200,
@@ -528,6 +529,39 @@ def test_openai_compat_strips_markdown_json_fences() -> None:
     provider = OpenAICompatProvider(settings, httpx.MockTransport(handler))
     result = asyncio.run(provider.generate(make_request(), "safe prompt"))
 
+    assert result.content == '{"days":[],"missing_data":[]}'
+
+
+def test_openai_compat_falls_back_to_json_object_when_json_schema_unsupported() -> None:
+    formats_seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        fmt_type = body["response_format"]["type"]
+        formats_seen.append(fmt_type)
+        if fmt_type == "json_schema":
+            return httpx.Response(
+                400,
+                json={"error": {"message": "response_format json_schema is not supported"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"days":[],"missing_data":[]}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6},
+            },
+        )
+
+    settings = Settings(
+        _env_file=None,
+        provider="openai_compat",
+        openai_compat_api_key="test-key",
+        openai_compat_free_tier=True,
+    )
+    provider = OpenAICompatProvider(settings, httpx.MockTransport(handler))
+    result = asyncio.run(provider.generate(make_request(), "safe prompt"))
+
+    assert formats_seen == ["json_schema", "json_object"]
     assert result.content == '{"days":[],"missing_data":[]}'
 
 

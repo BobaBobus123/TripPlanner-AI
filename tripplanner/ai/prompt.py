@@ -4,7 +4,7 @@ import json
 from string import Template
 
 from tripplanner.ai.context import BuiltContext
-from tripplanner.models import PlanDraft
+from tripplanner.models import PlanDraft, normalize_schema_for_contract
 
 PROMPT_VERSION = "plan-v8"
 SCHEMA_VERSION = "plan-draft-v8"
@@ -14,7 +14,8 @@ SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "plan_draft_v8.j
 
 def llm_output_json_schema() -> dict[str, object]:
     """Return a compact PlanDraft JSON Schema containing only fields the LLM outputs."""
-    schema = PlanDraft.model_json_schema()
+    schema = normalize_schema_for_contract(PlanDraft.model_json_schema())
+    assert isinstance(schema, dict)
     properties = dict(schema.get("properties", {}))
     properties.pop("live_info", None)
     schema["properties"] = properties
@@ -52,11 +53,7 @@ class PromptRenderer:
         schema_path: Path = SCHEMA_PATH,
     ) -> None:
         self._template = Template(template_path.read_text(encoding="utf-8"))
-        schema_obj = (
-            json.loads(schema_path.read_text(encoding="utf-8"))
-            if schema_path.exists()
-            else llm_output_json_schema()
-        )
+        schema_obj = json.loads(schema_path.read_text(encoding="utf-8"))
         self._schema_json = json.dumps(
             schema_obj, ensure_ascii=False, separators=(",", ":")
         )

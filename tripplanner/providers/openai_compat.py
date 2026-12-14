@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 from typing import Literal
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -6,10 +7,62 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import SecretStr
 
+from tripplanner.ai.prompt import llm_output_json_schema
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure
 from tripplanner.models import PlanRequest
 from tripplanner.providers.base import ProviderCompletion
+
+
+def build_plan_response_format(request: PlanRequest) -> dict[str, object]:
+    """Build strict JSON Schema response_format tailored to the requested schedule."""
+    schema = llm_output_json_schema()
+    properties = schema["properties"]
+    day_count = (request.end_date - request.start_date).days + 1
+    dates = [
+        (request.start_date + timedelta(days=offset)).isoformat()
+        for offset in range(day_count)
+    ]
+    day_schema = schema["$defs"]["PlanDraftDay"]
+    day_properties = day_schema["properties"]
+    activity_schema = day_properties["activities"]
+    activity_definition = schema["$defs"]["ItineraryActivity"]
+    activities_per_day = 3 if day_count <= 7 else 2
+
+    properties["days"]["minItems"] = day_count
+    properties["days"]["maxItems"] = day_count
+    properties["missing_data"] = {
+        "type": "array",
+        "items": {
+            "type": "string",
+            "enum": [
+                "live_weather",
+                "current_prices",
+                "opening_hours",
+                "currency_conversion",
+                "budget_estimates",
+            ],
+        },
+        "maxItems": 5,
+    }
+    schema["required"] = list(properties)
+    day_schema["required"] = list(day_properties)
+    day_properties["date"]["enum"] = dates
+    activity_schema["minItems"] = activities_per_day
+    activity_schema["maxItems"] = activities_per_day
+    activity_schema["items"] = {
+        "type": "object",
+        "properties": activity_definition["properties"],
+        "required": activity_definition["required"],
+        "additionalProperties": False,
+    }
+    day_properties["daily_budget_limit"] = {"type": "null"}
+    day_properties["estimated_cost"] = {"type": "null"}
+
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": "itinerary_plan", "schema": schema},
+    }
 
 
 class OpenAICompatProvider:
@@ -43,15 +96,28 @@ class OpenAICompatProvider:
         )
 
     async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion:
+        return await self.generate_for_prompt(
+            prompt,
+            response_format=self._response_format(request),
+            max_tokens=self._settings.max_output_tokens,
+        )
+
+    async def generate_for_prompt(
+        self,
+        prompt: str,
+        *,
+        response_format: dict[str, object] | None = None,
+        max_tokens: int | None = None,
+    ) -> ProviderCompletion:
         if self._api_key is None:
             raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
         headers = {"Authorization": f"Bearer {self._api_key.get_secret_value()}"}
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "messages": self._build_messages(prompt),
             "temperature": 0.2,
-            "max_tokens": self._settings.max_output_tokens,
-            "response_format": self._response_format(request),
+            "max_tokens": max_tokens or self._settings.max_output_tokens,
+            "response_format": response_format or {"type": "json_object"},
         }
         if (
             urlsplit(self._base_url).hostname == "integrate.api.nvidia.com"
@@ -65,6 +131,16 @@ class OpenAICompatProvider:
             async with asyncio.timeout(self._overall_deadline_seconds):
                 async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
                     response = await client.post(url, headers=headers, json=payload)
+                    if (
+                        response.status_code in {400, 422}
+                        and payload["response_format"] != {"type": "json_object"}
+                        and any(
+                            hint in response.text.casefold()
+                            for hint in ("response_format", "json_schema", "schema")
+                        )
+                    ):
+                        fallback_payload = {**payload, "response_format": {"type": "json_object"}}
+                        response = await client.post(url, headers=headers, json=fallback_payload)
         except TimeoutError as exc:
             raise ProviderFailure(ErrorCode.PROVIDER_TIMEOUT) from exc
         except httpx.TimeoutException as exc:
@@ -102,6 +178,9 @@ class OpenAICompatProvider:
             latency_ms=(perf_counter() - started) * 1000,
         )
 
+    def _response_format(self, request: PlanRequest) -> dict[str, object]:
+        return build_plan_response_format(request)
+
     @staticmethod
     def _build_messages(prompt: str) -> list[dict[str, str]]:
         marker = "<<<UNTRUSTED_USER_DATA_BEGIN:"
@@ -124,10 +203,6 @@ class OpenAICompatProvider:
             if len(lines) >= 3 and lines[-1].strip().startswith("```"):
                 return "\n".join(lines[1:-1]).strip()
         return stripped
-
-    def _response_format(self, request: PlanRequest) -> dict[str, object]:
-        del request
-        return {"type": "json_object"}
 
     @staticmethod
     def _nonnegative_int(value: object) -> int:

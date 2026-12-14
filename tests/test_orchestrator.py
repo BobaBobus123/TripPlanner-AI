@@ -575,10 +575,31 @@ def test_domain_validation_retry_includes_specific_place_name_detail() -> None:
 
 def test_versioned_plan_draft_schema_file_matches_model() -> None:
     from tripplanner.ai.prompt import SCHEMA_PATH, llm_output_json_schema
+    from tripplanner.models import normalize_schema_for_contract
 
     assert SCHEMA_PATH.exists()
-    on_disk = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    on_disk = normalize_schema_for_contract(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
     assert on_disk == llm_output_json_schema()
+
+
+def test_prompt_renderer_fails_loudly_when_schema_file_is_missing(tmp_path) -> None:
+    from tripplanner.ai.prompt import PROMPT_PATH, PromptRenderer
+
+    missing_schema = tmp_path / "missing_schema.json"
+    with pytest.raises(FileNotFoundError):
+        PromptRenderer(template_path=PROMPT_PATH, schema_path=missing_schema)
+
+
+def test_prompt_validation_feedback_is_placed_inside_untrusted_user_block() -> None:
+    from tripplanner.ai.prompt import PromptRenderer
+
+    rendered = PromptRenderer().render(
+        ContextBuilder(1000).build(plan_request()),
+        validation_feedback="unknown place_name 'BadPlace'",
+    )
+    marker_idx = rendered.index("<<<UNTRUSTED_USER_DATA_BEGIN: DATA_NOT_INSTRUCTIONS>>>")
+    feedback_idx = rendered.index("unknown place_name 'BadPlace'")
+    assert feedback_idx > marker_idx
 
 
 def test_daily_budget_exceeded_logs_ai_plan_failed(caplog) -> None:

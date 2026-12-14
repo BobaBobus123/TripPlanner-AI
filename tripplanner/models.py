@@ -411,3 +411,29 @@ class JobCreatedResponse(JobEnvelope):
 
 class JobListResponse(StrictModel):
     jobs: list[JobStatusResponse]
+
+
+def normalize_schema_for_contract(node: object) -> object:
+    """Strip Pydantic-version-specific Decimal regex patterns while preserving explicit field patterns."""
+    if isinstance(node, list):
+        return [normalize_schema_for_contract(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+
+    any_of = node.get("anyOf")
+    is_decimal_union = isinstance(any_of, list) and any(
+        isinstance(opt, dict) and opt.get("type") == "number" for opt in any_of
+    )
+    normalized: dict[str, object] = {}
+    for key, value in node.items():
+        if key == "anyOf" and is_decimal_union and isinstance(value, list):
+            cleaned_options = []
+            for opt in value:
+                cleaned = normalize_schema_for_contract(opt)
+                if isinstance(cleaned, dict) and cleaned.get("type") == "string":
+                    cleaned = {k: v for k, v in cleaned.items() if k != "pattern"}
+                cleaned_options.append(cleaned)
+            normalized[key] = cleaned_options
+        else:
+            normalized[key] = normalize_schema_for_contract(value)
+    return normalized

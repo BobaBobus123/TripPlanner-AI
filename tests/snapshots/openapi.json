@@ -206,7 +206,6 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,15}0*$)\\d{0,12}\\.\\d{0,2}0*$)",
             "title": "Amount",
             "type": "string"
           },
@@ -221,7 +220,6 @@
             "type": "string"
           },
           "rate": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,6}|(?=[\\d.]{1,15}0*$)\\d{0,6}\\.\\d{0,8}0*$)",
             "title": "Rate",
             "type": "string"
           },
@@ -499,7 +497,6 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -521,7 +518,6 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -559,7 +555,6 @@
           "daily_budget_limit": {
             "anyOf": [
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -577,7 +572,6 @@
           "estimated_cost": {
             "anyOf": [
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               },
               {
@@ -909,6 +903,36 @@
               }
             ]
           },
+          "data_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Data Warnings",
+            "type": "array"
+          },
+          "geocoder": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open-meteo",
+                  "nominatim",
+                  "coordinates",
+                  "offline-guide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geocoder"
+          },
+          "geocoding_ambiguous": {
+            "default": false,
+            "title": "Geocoding Ambiguous",
+            "type": "boolean"
+          },
           "holidays": {
             "items": {
               "$ref": "#/components/schemas/PublicHoliday"
@@ -941,6 +965,14 @@
             ],
             "title": "Local Currency"
           },
+          "location_alternatives": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Location Alternatives",
+            "type": "array"
+          },
           "longitude": {
             "anyOf": [
               {
@@ -953,6 +985,36 @@
               }
             ],
             "title": "Longitude"
+          },
+          "places_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OpenStreetMap",
+                  "Wikipedia",
+                  "Offline guide",
+                  "Mixed",
+                  "None"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Places Source"
+          },
+          "resolved_location": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Location"
           },
           "sources": {
             "items": {
@@ -1109,7 +1171,6 @@
                 "type": "number"
               },
               {
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)",
                 "type": "string"
               }
             ],
@@ -1201,7 +1262,6 @@
         "additionalProperties": false,
         "properties": {
           "budget": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Budget",
             "type": "string"
           },
