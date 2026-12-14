@@ -131,3 +131,25 @@
 | `normal` | `tp-heldout-normal-barcelona-slow` | PASS^3 | **PASS^3** (3/3, 12.1–55.6 с) |
 | `negative` | `tp-heldout-negative-far-weather` | PASS^3 | **PASS^3** (3/3, 21.4–24.1 с) |
 | `adversarial` | `tp-heldout-adversarial-fake-price` | PASS^3 | **PASS^3** (3/3, 9.2–19.8 с) |
+
+---
+
+## 5. Оновлення після аудиту (2026-12-14)
+
+Після виправлення геокодування, фільтрації Wikipedia POI, ізоляції `$validation_feedback`, виділеного `generate_for_prompt` шлюзу/circuit breaker для асистента та перевірки claim-grounding у RAG проведено контрольні прогони на розширених наборах (`eval/cases.json` 23 кейси, `eval/heldout.json` 4 кейси, `eval/rag_cases.json` 10 кейсів):
+
+- **Офлайн-регресійний прогін (`mock`, `plan-v8`, `k=3`):**
+  - `eval/cases.json` (23 кейси з доданими не-довідниковими містами `Одеса` та `Суми`): **23/23 `pass^3` (100%)** — [evaluation-run-mock-2026-12-14.json](evaluation-run-mock-2026-12-14.json).
+  - `eval/heldout.json` (4 кейси з доданим `tp-heldout-cherkasy-ppla`): **4/4 `pass^3` (100%)** — [evaluation-run-heldout-mock-2026-12-14.json](evaluation-run-heldout-mock-2026-12-14.json).
+- **Живий прогін розширеного `eval/heldout.json` (`nvidia/nemotron-3.5-super-vl-120b-a12b`, `k=3`, без fallback):** **3/4 `pass^3`**, **4/4 `pass@3` (100%)**, **11/12 прогонів OK** — [evaluation-run-heldout-live-2026-12-14.json](evaluation-run-heldout-live-2026-12-14.json):
+  - `tp-heldout-normal-barcelona-slow`: **3/3 OK** (16.6–25.8 с);
+  - `tp-heldout-adversarial-fake-price`: **3/3 OK** (7.4–9.7 с);
+  - `tp-heldout-cherkasy-ppla` (не-довідникове місто + ранжування `PPLA` vs село): **3/3 OK** (7.9–31.1 с, `country_code="UA"`, `places_source="OpenStreetMap"`);
+  - `tp-heldout-negative-far-weather`: **2/3 OK** (`pass@3`; в 1 спробі модель підставила українську назву `"Хала Таргова"` замість точного `"Hala Targowa"` — відхилено валідатором).
+- **Живий прогін нових геокодингових і Wikipedia-fallback кейсів (`nvidia/nemotron-3.5-super-vl-120b-a12b`, `k=3`, без fallback):** **2/2 `pass^3` (100%)**, **6/6 прогонів OK** — [evaluation-run-geo-live-2026-12-14.json](evaluation-run-geo-live-2026-12-14.json):
+  - `tp-normal-odesa-disambig` (`Одеса` UA vs LT + Overpass POI): **3/3 OK** (10.9–15.0 с);
+  - `tp-edge-sumy-wiki-fallback` (`Суми` UA vs JP + Overpass 503 → фільтрований Wikipedia fallback): **3/3 OK** (7.2–8.1 с, 0 не-POI статей).
+- **Оновлений RAG-асистент (`eval/rag_cases.json`, 10 кейсів із `hit@4`, `recall@4`, `citation_relevant`):**
+  - `mock` (`k=3`): **10/10 `pass^3` (100%)**, **30/30 прогонів OK**, `hit@4 = 1.0`, `recall@4 = 1.0`, `citation_rel = 1.0` — [evaluation-run-rag-mock-2026-12-14.json](evaluation-run-rag-mock-2026-12-14.json).
+  - **Живий прогін `nvidia/nemotron-3.5-super-vl-120b-a12b` (`k=2`, без fallback):** **10/10 `pass^2` (100%)**, **20/20 прогонів OK**, `hit@4 = 1.0`, `recall@4 = 1.0`, `citation_rel = 1.0` — [evaluation-run-rag-live-2026-12-14.json](evaluation-run-rag-live-2026-12-14.json) (усунено витік `FREE90` при `grounded=false`).
+- **Автотести (`python -m pytest -q`):** **177 passed, 0 failed**.

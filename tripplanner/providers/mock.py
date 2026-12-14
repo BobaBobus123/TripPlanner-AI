@@ -234,8 +234,12 @@ class MockProvider:
             payload_text = payload_text.split(begin_marker, 1)[1]
             if end_marker in payload_text:
                 payload_text = payload_text.split(end_marker, 1)[0]
+        json_start = payload_text.find("{")
+        json_end = payload_text.rfind("}")
+        if json_start == -1 or json_end <= json_start:
+            return []
         try:
-            data = json.loads(payload_text.strip())
+            data = json.loads(payload_text[json_start : json_end + 1])
         except json.JSONDecodeError:
             return []
         if not isinstance(data, dict):

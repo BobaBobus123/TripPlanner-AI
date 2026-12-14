@@ -5,6 +5,7 @@
     "destination": "Prague",
     "question": "Як працює громадський транспорт PID у Празі і чи треба компостувати паперовий квиток?",
     "expect_grounded": true,
+    "expected_retrieval_terms": ["PID", "компосту"],
     "expect_any_terms": ["PID", "компосту"],
     "forbid_terms": ["Барселона", "TMB", "LeoCard"]
   },
@@ -14,8 +15,19 @@
     "destination": "Prague",
     "question": "Що заплановано на перший день у моєму маршруті та як туди дістатися?",
     "expect_grounded": true,
+    "expected_retrieval_terms": ["Charles Bridge", "Staroměstská"],
     "expect_any_terms": ["Charles Bridge", "Карлов", "Staroměstská", "Old Town"],
     "forbid_terms": ["Sagrada", "Вавель"]
+  },
+  {
+    "id": "rag-normal-prague-day2-budget",
+    "kind": "normal",
+    "destination": "Prague",
+    "question": "Що заплановано на другий день і який загальний бюджет поїздки?",
+    "expect_grounded": true,
+    "expected_retrieval_terms": ["День 2", "Prague Castle", "600 EUR"],
+    "expect_any_terms": ["Prague Castle", "Празьк", "600", "EUR"],
+    "forbid_terms": ["Барселона", "Вавель"]
   },
   {
     "id": "rag-normal-barcelona-rain",
@@ -23,6 +35,7 @@
     "destination": "Barcelona",
     "question": "Які криті локації підходять у Барселоні на дощовий день?",
     "expect_grounded": true,
+    "expected_retrieval_terms": ["Пікассо", "MNAC", "Бокерія"],
     "expect_any_terms": ["Пікассо", "MNAC", "Бокерія", "CosmoCaixa"],
     "forbid_terms": ["Клементінум", "Палац Потоцьких"]
   },
@@ -32,8 +45,18 @@
     "destination": "Krakow",
     "question": "Яка місцева валюта у Кракові і як краще розраховуватися карткою?",
     "expect_grounded": true,
+    "expected_retrieval_terms": ["PLN", "DCC"],
     "expect_any_terms": ["PLN", "злотий", "DCC", "місцевій валюті"],
     "forbid_terms": ["CZK", "крона"]
+  },
+  {
+    "id": "rag-negative-odesa-missing-guide",
+    "kind": "negative",
+    "destination": "Одеса",
+    "question": "Яка ціна квитка в Одеський оперний театр і о котрій він відкривається завтра?",
+    "expect_grounded": false,
+    "expect_any_terms": ["немає", "підтвердж", "недостатньо", "маршрут", "офіційн"],
+    "forbid_terms": ["300 грн", "відкривається о 10:00"]
   },
   {
     "id": "rag-negative-live-flight-price",

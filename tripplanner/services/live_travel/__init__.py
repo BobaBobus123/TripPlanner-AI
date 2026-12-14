@@ -25,12 +25,19 @@ class LiveTravelService:
         transport: httpx.AsyncBaseTransport | None = None,
         *,
         nominatim_base_url: str = "https://nominatim.openstreetmap.org",
+        allow_wikipedia_fallback: bool | None = None,
     ) -> None:
         self._transport = transport
         self._geocoding = GeocodingClient(nominatim_base_url=nominatim_base_url)
         self._weather = WeatherClient()
         self._enrichment = EnrichmentClient()
-        self._places = PlacesClient(allow_wikipedia_fallback=transport is None)
+        self._places = PlacesClient(
+            allow_wikipedia_fallback=(
+                transport is None
+                if allow_wikipedia_fallback is None
+                else allow_wikipedia_fallback
+            )
+        )
 
     async def search_destinations(self, query: str) -> list[str]:
         query = query.strip()

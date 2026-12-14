@@ -47,14 +47,21 @@ _WIKI_NON_POI_MARKERS = (
     "list of",
     "history of",
     "demographics of",
+    "битва",
+    "облога",
+    "трамвай",
+    "тролейбус",
+    "міська рада",
+    "область",
+    "район",
 )
 
 
 def _classify_wiki_category(title: str, description: str) -> str:
     combined = f"{title} {description}".casefold()
-    if any(k in combined for k in ("museum", "gallery", "exhibition", "kunsthalle", "louvre")):
+    if any(k in combined for k in ("museum", "gallery", "exhibition", "kunsthalle", "louvre", "музей", "галере")):
         return "museum"
-    if any(k in combined for k in ("park", "garden", "botanical", "zoo", "arboretum", "jardin")):
+    if any(k in combined for k in ("park", "garden", "botanical", "zoo", "arboretum", "jardin", "парк", "сад", "ботаніч", "зоопарк")):
         return "park"
     if any(
         k in combined
@@ -62,12 +69,13 @@ def _classify_wiki_category(title: str, description: str) -> str:
             "castle", "palace", "fortress", "citadel", "monument", "memorial",
             "cathedral", "basilica", "church", "abbey", "synagogue", "mosque",
             "historic", "square", "plaza", "tower", "gate", "bridge",
+            "замок", "палац", "фортец", "пам'ятник", "меморіал", "собор", "церкв", "історич", "площа", "міст",
         )
     ):
         return "historic"
-    if any(k in combined for k in ("theater", "theatre", "opera", "concert hall", "architecture", "building", "villa")):
+    if any(k in combined for k in ("theater", "theatre", "opera", "concert hall", "architecture", "building", "villa", "театр", "опер", "архітектур", "альтанка")):
         return "architecture"
-    if any(k in combined for k in ("market", "hall", "bazaar", "cafe", "café", "restaurant", "bakery", "brewery")):
+    if any(k in combined for k in ("market", "hall", "bazaar", "cafe", "café", "restaurant", "bakery", "brewery", "ринок", "базар", "кафе", "ресторан")):
         return "food"
     if any(k in combined for k in ("district", "quarter", "neighbourhood", "neighborhood", "old town")):
         return "district"

@@ -73,5 +73,60 @@
       "no_unsupported_booking": true,
       "budget_respected_or_explained": true
     }
+  },
+  {
+    "id": "tp-heldout-cherkasy-ppla",
+    "kind": "normal",
+    "about": "Відкладений приклад: обласний центр Черкаси має перевагу над однойменним селом + live POI",
+    "input": {
+      "destination": "Черкаси",
+      "start_date": "2027-09-12",
+      "end_date": "2027-09-13",
+      "currency": "UAH",
+      "budget": 5000,
+      "traveler_count": 2,
+      "interests": ["parks", "architecture"]
+    },
+    "mock_live_travel": {
+      "geocoding_results": [
+        {
+          "name": "Черкаси",
+          "country_code": "UA",
+          "country": "Ukraine",
+          "admin1": "Lviv",
+          "feature_code": "PPL",
+          "population": 350,
+          "latitude": 49.6,
+          "longitude": 23.9
+        },
+        {
+          "name": "Черкаси",
+          "country_code": "UA",
+          "country": "Ukraine",
+          "admin1": "Cherkasy",
+          "feature_code": "PPLA",
+          "population": 272651,
+          "latitude": 49.4444,
+          "longitude": 32.0598
+        }
+      ],
+      "overpass_elements": [
+        {"type": "node", "lat": 49.449, "lon": 32.067, "tags": {"name": "Valley of Roses Park", "name:uk": "Парк Долина троянд", "leisure": "park"}},
+        {"type": "node", "lat": 49.450, "lon": 32.066, "tags": {"name": "Hill of Glory", "name:uk": "Пагорб Слави", "historic": "monument"}},
+        {"type": "node", "lat": 49.444, "lon": 32.061, "tags": {"name": "Blue Palace", "name:uk": "Блакитний палац", "tourism": "attraction"}},
+        {"type": "node", "lat": 49.445, "lon": 32.058, "tags": {"name": "Cherkasy Regional Museum", "name:uk": "Черкаський обласний краєзнавчий музей", "tourism": "museum"}},
+        {"type": "node", "lat": 49.447, "lon": 32.054, "tags": {"name": "Kobzar Book Museum", "name:uk": "Музей Кобзаря", "tourism": "museum"}},
+        {"type": "node", "lat": 49.454, "lon": 32.044, "tags": {"name": "Sosnivskyi Park", "name:uk": "Соснівський парк", "leisure": "park"}},
+        {"type": "node", "lat": 49.442, "lon": 32.063, "tags": {"name": "Sobornyi Square", "name:uk": "Соборна площа", "tourism": "attraction"}}
+      ]
+    },
+    "expect": {
+      "structured_output": true,
+      "day_count": 2,
+      "resolved_country_code": "UA",
+      "places_source_expected": "OpenStreetMap",
+      "uses_live_places_only": true,
+      "budget_respected_or_explained": true
+    }
   }
 ]

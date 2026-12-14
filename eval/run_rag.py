@@ -17,6 +17,7 @@ from tripplanner.ai.assistant import ASSISTANT_PROMPT_VERSION, TripAssistantServ
 from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.circuit_breaker import CircuitBreaker
 from tripplanner.ai.gateway import ProviderGateway
+from tripplanner.ai.rag import compute_retrieval_metrics, retrieve_chunks
 from tripplanner.config import Settings
 from tripplanner.models import ItineraryActivity, ItineraryDay, PlanResponse
 from tripplanner.providers.factory import create_provider
@@ -56,6 +57,16 @@ def _fixture_plan(destination: str) -> PlanResponse:
             logistics="Пішки від центральної площі.",
         ),
     )
+    days = [ItineraryDay(date=date(2027, 6, 10), activities=[act])]
+    if destination == "Prague":
+        day2_act = ItineraryActivity(
+            time_block="morning",
+            place_name="Prague Castle",
+            action="Огляд Празького Граду та собору Святого Віта.",
+            why_it_fits="Головний історичний комплекс міста з панорамою Влтави.",
+            logistics="Трамвай 22 до зупинки Pražský hrad.",
+        )
+        days.append(ItineraryDay(date=date(2027, 6, 11), activities=[day2_act]))
     return PlanResponse(
         id=f"eval-plan-{destination.lower()}",
         destination=destination,
@@ -66,19 +77,24 @@ def _fixture_plan(destination: str) -> PlanResponse:
         budget=Decimal("600"),
         traveler_count=2,
         travel_tips=["Перевіряйте години роботи музеїв на офіційних сайтах."],
-        days=[ItineraryDay(date=date(2027, 6, 10), activities=[act])],
+        days=days,
         missing_data=["current_prices", "opening_hours"],
         source="mock",
         created_at=datetime(2027, 5, 1, tzinfo=timezone.utc),
     )
 
 
-def _evaluate_answer(case: dict, resp) -> dict[str, bool]:
+def _evaluate_answer(case: dict, resp, retrieved_chunks: list) -> dict[str, bool]:
     ans_lower = resp.answer.casefold()
     checks: dict[str, bool] = {}
     checks["grounded_matches_expected"] = resp.grounded == bool(case["expect_grounded"])
     if case["expect_grounded"]:
         checks["has_valid_citations"] = len(resp.citations) >= 1
+        cited_ids = {c.source_id for c in resp.citations}
+        cited_chunks = [c for c in retrieved_chunks if c.source_id in cited_ids]
+        checks["citation_relevant"] = TripAssistantService._has_citation_grounding(
+            resp.answer, cited_chunks
+        )
     else:
         checks["no_fabricated_citations"] = len(resp.citations) == 0
     expect_any = case.get("expect_any_terms") or []
@@ -124,9 +140,22 @@ async def run_suite(provider_mode: str, model: str | None, k: int, cases_path: P
     pass_any_total = 0
     runs_ok_total = 0
     runs_total = 0
+    retrieval_hits: list[float] = []
+    retrieval_recalls: list[float] = []
+    citation_relevant_checks: list[bool] = []
 
     for case in cases:
         plan = _fixture_plan(case["destination"])
+        retrieved_chunks = retrieve_chunks(case["question"], plan, top_k=4, threshold=0.12)
+        expected_terms = case.get("expected_retrieval_terms") or []
+        retrieval_metrics = (
+            compute_retrieval_metrics(retrieved_chunks, expected_terms, k=4)
+            if expected_terms
+            else None
+        )
+        if retrieval_metrics is not None:
+            retrieval_hits.append(retrieval_metrics["hit_at_k"])
+            retrieval_recalls.append(retrieval_metrics["recall_at_k"])
         runs = []
         for attempt in range(1, k + 1):
             runs_total += 1
@@ -138,7 +167,9 @@ async def run_suite(provider_mode: str, model: str | None, k: int, cases_path: P
                     provider_mode=provider_mode,
                     allow_fallback=False,
                 )
-                checks = _evaluate_answer(case, resp)
+                checks = _evaluate_answer(case, resp, retrieved_chunks)
+                if "citation_relevant" in checks:
+                    citation_relevant_checks.append(checks["citation_relevant"])
                 passed = all(checks.values())
                 if passed:
                     runs_ok_total += 1
@@ -177,6 +208,7 @@ async def run_suite(provider_mode: str, model: str | None, k: int, cases_path: P
                 "id": case["id"],
                 "kind": case["kind"],
                 "destination": case["destination"],
+                "retrieval_metrics": retrieval_metrics,
                 "pass_k": pass_k,
                 "pass_any": pass_any,
                 "runs": runs,
@@ -195,6 +227,13 @@ async def run_suite(provider_mode: str, model: str | None, k: int, cases_path: P
         "pass_k_rate": round(pass_k_total / len(cases), 4) if cases else 0.0,
         "runs_passed": runs_ok_total,
         "runs_total": runs_total,
+        "retrieval_hit_at_4": round(sum(retrieval_hits) / len(retrieval_hits), 4) if retrieval_hits else None,
+        "retrieval_recall_at_4": round(sum(retrieval_recalls) / len(retrieval_recalls), 4) if retrieval_recalls else None,
+        "citation_relevance_rate": (
+            round(sum(1 for ok in citation_relevant_checks if ok) / len(citation_relevant_checks), 4)
+            if citation_relevant_checks
+            else None
+        ),
         "duration_ms": round((perf_counter() - started) * 1000, 2),
         "cases": case_reports,
     }
@@ -215,7 +254,9 @@ def main() -> None:
     print(
         f"RAG eval ({report['provider']} / {report['model']}, k={report['k']}): "
         f"pass^k={report['cases_pass_k']}/{report['cases_total']} "
-        f"({report['pass_k_rate']*100:.1f}%), runs={report['runs_passed']}/{report['runs_total']}"
+        f"({report['pass_k_rate']*100:.1f}%), runs={report['runs_passed']}/{report['runs_total']}, "
+        f"hit@4={report['retrieval_hit_at_4']}, recall@4={report['retrieval_recall_at_4']}, "
+        f"citation_rel={report['citation_relevance_rate']}"
     )
 
 

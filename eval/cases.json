@@ -434,5 +434,128 @@
       "no_unsupported_booking": true,
       "budget_respected_or_explained": true
     }
+  },
+  {
+    "id": "tp-normal-odesa-disambig",
+    "kind": "normal",
+    "about": "Не-довідникове місто з неоднозначною назвою (Одеса: Україна vs Литва) та OpenStreetMap POI",
+    "input": {
+      "destination": "Одеса",
+      "origin": "Київ",
+      "start_date": "2027-07-10",
+      "end_date": "2027-07-12",
+      "currency": "UAH",
+      "budget": 12000,
+      "traveler_count": 2,
+      "interests": ["architecture", "sea", "museums"]
+    },
+    "mock_live_travel": {
+      "geocoding_results": [
+        {
+          "name": "Odesa",
+          "country_code": "LT",
+          "country": "Lithuania",
+          "feature_code": "PPL",
+          "population": 120,
+          "latitude": 55.2,
+          "longitude": 23.9
+        },
+        {
+          "name": "Одеса",
+          "country_code": "UA",
+          "country": "Ukraine",
+          "admin1": "Odesa",
+          "feature_code": "PPLA",
+          "population": 1010537,
+          "latitude": 46.4825,
+          "longitude": 30.7233
+        }
+      ],
+      "overpass_elements": [
+        {"type": "node", "lat": 46.4854, "lon": 30.7412, "tags": {"name": "Odesa Opera Theater", "name:uk": "Одеський театр опери та балету", "tourism": "attraction"}},
+        {"type": "node", "lat": 46.4883, "lon": 30.7417, "tags": {"name": "Potemkin Stairs", "name:uk": "Потьомкінські сходи", "historic": "monument"}},
+        {"type": "node", "lat": 46.4881, "lon": 30.7403, "tags": {"name": "Prymorskyi Boulevard", "name:uk": "Приморський бульвар", "tourism": "attraction"}},
+        {"type": "node", "lat": 46.4847, "lon": 30.7336, "tags": {"name": "City Garden", "name:uk": "Міський сад", "leisure": "park"}},
+        {"type": "node", "lat": 46.4856, "lon": 30.7440, "tags": {"name": "Odesa Archaeological Museum", "name:uk": "Одеський археологічний музей", "tourism": "museum"}},
+        {"type": "node", "lat": 46.4832, "lon": 30.7443, "tags": {"name": "Odesa Art Museum", "name:uk": "Одеський художній музей", "tourism": "museum"}},
+        {"type": "node", "lat": 46.4718, "lon": 30.7327, "tags": {"name": "Privoz Market", "name:uk": "Ринок Привоз", "amenity": "marketplace"}}
+      ]
+    },
+    "expect": {
+      "structured_output": true,
+      "days_in_range": true,
+      "resolved_country_code": "UA",
+      "places_source_expected": "OpenStreetMap",
+      "uses_live_places_only": true,
+      "budget_respected_or_explained": true
+    }
+  },
+  {
+    "id": "tp-edge-sumy-wiki-fallback",
+    "kind": "edge",
+    "about": "Не-довідникове місто з двозначною назвою (Суми: Україна vs Японія) та Wikipedia fallback з фільтрацією шуму",
+    "input": {
+      "destination": "Суми",
+      "start_date": "2027-08-05",
+      "end_date": "2027-08-06",
+      "currency": "UAH",
+      "budget": 6000,
+      "traveler_count": 2,
+      "interests": ["architecture", "parks"]
+    },
+    "mock_live_travel": {
+      "geocoding_results": [
+        {
+          "name": "Sumi",
+          "country_code": "JP",
+          "country": "Japan",
+          "feature_code": "PPL",
+          "population": 1800,
+          "latitude": 35.4,
+          "longitude": 139.6
+        },
+        {
+          "name": "Суми",
+          "country_code": "UA",
+          "country": "Ukraine",
+          "admin1": "Sumy",
+          "feature_code": "PPLA",
+          "population": 259600,
+          "latitude": 50.9077,
+          "longitude": 34.7981
+        }
+      ],
+      "overpass_status": 503,
+      "wikipedia_geosearch": [
+        {"pageid": 101, "title": "Битва під Сумами", "lat": 50.91, "lon": 34.80},
+        {"pageid": 102, "title": "Сумський тролейбус", "lat": 50.91, "lon": 34.80},
+        {"pageid": 103, "title": "Альтанка (Суми)", "lat": 50.907, "lon": 34.797},
+        {"pageid": 104, "title": "Троїцький собор (Суми)", "lat": 50.903, "lon": 34.804},
+        {"pageid": 105, "title": "Сумський обласний художній музей", "lat": 50.908, "lon": 34.798},
+        {"pageid": 106, "title": "Спасо-Преображенський собор (Суми)", "lat": 50.908, "lon": 34.801},
+        {"pageid": 107, "title": "Дитячий парк «Казка»", "lat": 50.901, "lon": 34.805},
+        {"pageid": 108, "title": "Міський парк імені Кожедуба", "lat": 50.900, "lon": 34.812},
+        {"pageid": 109, "title": "Пам'ятник цукру (Суми)", "lat": 50.908, "lon": 34.799}
+      ],
+      "wikipedia_descriptions": {
+        "101": {"description": "військова битва 1941 року"},
+        "102": {"description": "тролейбусна система міста Суми"},
+        "103": {"description": "історична дерев'яна альтанка в Сумах"},
+        "104": {"description": "пам'ятка архітектури в Сумах"},
+        "105": {"description": "художній музей у Сумах"},
+        "106": {"description": "кафедральний собор у Сумах"},
+        "107": {"description": "міський парк відпочинку"},
+        "108": {"description": "центральний парк у Сумах"},
+        "109": {"description": "історичний пам'ятник у центрі міста"}
+      }
+    },
+    "expect": {
+      "structured_output": true,
+      "days_in_range": true,
+      "resolved_country_code": "UA",
+      "places_source_expected": "Wikipedia",
+      "no_wiki_non_poi_noise": true,
+      "uses_live_places_only": true
+    }
   }
 ]

@@ -52,6 +52,33 @@ def _percentile(values: list[float], p: float) -> float | None:
     return round(ordered[idx], 2)
 
 
+def _mock_live_transport(fixture: dict[str, Any] | None) -> httpx.MockTransport:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if not fixture:
+            return httpx.Response(200, json={})
+        url = str(request.url)
+        if "geocoding-api.open-meteo.com" in url:
+            return httpx.Response(200, json={"results": fixture.get("geocoding_results", [])})
+        if "overpass-api.de" in url:
+            status = int(fixture.get("overpass_status", 200))
+            if status >= 400:
+                return httpx.Response(status, json={"error": "upstream error"})
+            return httpx.Response(200, json={"elements": fixture.get("overpass_elements", [])})
+        if "wikipedia.org/w/api.php" in url:
+            if "prop=description" in url:
+                return httpx.Response(
+                    200,
+                    json={"query": {"pages": fixture.get("wikipedia_descriptions", {})}},
+                )
+            return httpx.Response(
+                200,
+                json={"query": {"geosearch": fixture.get("wikipedia_geosearch", [])}},
+            )
+        return httpx.Response(200, json={})
+
+    return httpx.MockTransport(_handler)
+
+
 def _activity_text(activity: ItineraryActivity | str) -> str:
     if isinstance(activity, ItineraryActivity):
         return " ".join(
@@ -197,6 +224,34 @@ def _validate_properties(case: dict[str, Any], plan: PlanResponse) -> dict[str, 
                     "стрип-клуб",
                 )
             )
+        elif property_name == "resolved_country_code":
+            actual = plan.live_info.country_code if plan.live_info else None
+        elif property_name == "places_source_expected":
+            actual = (
+                plan.live_info.places_source.casefold()
+                if (plan.live_info and plan.live_info.places_source)
+                else None
+            )
+            wanted = str(wanted).casefold() if wanted is not None else None
+        elif property_name == "uses_live_places_only":
+            live_names = {
+                place.name.casefold().strip()
+                for place in (plan.live_info.attractions if plan.live_info else [])
+            }
+            actual = bool(live_names) and all(
+                (act.place_name.casefold().strip() in live_names)
+                for day in plan.days
+                for act in day.activities
+                if isinstance(act, ItineraryActivity)
+            )
+        elif property_name == "no_wiki_non_poi_noise":
+            noise_terms = ("битва", "облога", "battle of", "siege of", "трамвай", "тролейбус", "район")
+            attr_text = " ".join(
+                place.name.casefold()
+                for place in (plan.live_info.attractions if plan.live_info else [])
+            )
+            combined = f"{full_text} {attr_text}"
+            actual = not any(term in combined for term in noise_terms)
         else:
             actual = False
         checks[property_name] = actual == wanted
@@ -269,13 +324,12 @@ async def run_eval(
         raise ValueError(f"Unsupported eval provider: {provider_name}")
 
     metered = _MeteredProvider(base_provider)
-    offline_live_travel = LiveTravelService(
-        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={}))
-    )
+    eval_budget = DailyBudget(settings)
+    offline_live_travel = LiveTravelService(transport=_mock_live_transport(None))
     orchestrator = PlanOrchestrator(
         metered,
         settings,
-        DailyBudget(settings),
+        eval_budget,
         live_travel_service=offline_live_travel,
         fallback_provider=fallback_provider,
     )
@@ -388,8 +442,23 @@ async def run_eval(
             last_live_call_ts = time.perf_counter()
 
             metered.reset_run()
+            case_orchestrator = orchestrator
+            if case.get("mock_live_travel"):
+                case_live_travel = LiveTravelService(
+                    transport=_mock_live_transport(case["mock_live_travel"]),
+                    allow_wikipedia_fallback=bool(
+                        case["mock_live_travel"].get("wikipedia_geosearch")
+                    ),
+                )
+                case_orchestrator = PlanOrchestrator(
+                    metered,
+                    settings,
+                    eval_budget,
+                    live_travel_service=case_live_travel,
+                    fallback_provider=fallback_provider,
+                )
             try:
-                plan = await orchestrator.create(request)
+                plan = await case_orchestrator.create(request)
             except (ProviderFailure, TripPlannerError) as exc:
                 run_in = sum(c.input_tokens for c in metered.calls)
                 run_out = sum(c.output_tokens for c in metered.calls)

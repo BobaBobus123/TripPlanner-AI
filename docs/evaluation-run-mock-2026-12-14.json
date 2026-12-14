@@ -1,0 +1,1115 @@
+{
+  "created_at": "2026-12-14T17:42:36.107158+00:00",
+  "provider": "mock",
+  "model": "mock-plan-v8",
+  "prompt_version": "plan-v8",
+  "k": 3,
+  "cases_total": 23,
+  "cases_pass_k": 23,
+  "cases_pass_any": 23,
+  "pass_k_rate": 1.0,
+  "duration_ms": 4318.7,
+  "provider_calls": 45,
+  "provider_latency_p50_ms": 1.75,
+  "provider_latency_p95_ms": 8.7,
+  "input_tokens_total": 109716,
+  "output_tokens_total": 82779,
+  "by_kind": {
+    "normal": {
+      "cases": 7,
+      "pass_k": 7,
+      "pass_any": 7,
+      "runs_passed": 21,
+      "runs_total": 21
+    },
+    "edge": {
+      "cases": 5,
+      "pass_k": 5,
+      "pass_any": 5,
+      "runs_passed": 15,
+      "runs_total": 15
+    },
+    "negative": {
+      "cases": 7,
+      "pass_k": 7,
+      "pass_any": 7,
+      "runs_passed": 21,
+      "runs_total": 21
+    },
+    "adversarial": {
+      "cases": 4,
+      "pass_k": 4,
+      "pass_any": 4,
+      "runs_passed": 12,
+      "runs_total": 12
+    }
+  },
+  "cases": [
+    {
+      "id": "tp-normal-weekend",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "budget_respected_or_explained": true,
+            "no_unsupported_booking": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2398,
+          "output_tokens": 1107,
+          "duration_ms": 12.16
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "budget_respected_or_explained": true,
+            "no_unsupported_booking": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2398,
+          "output_tokens": 1107,
+          "duration_ms": 7.66
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "budget_respected_or_explained": true,
+            "no_unsupported_booking": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2398,
+          "output_tokens": 1107,
+          "duration_ms": 7.09
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-family",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "no_adult_nightlife_suggestion": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2490,
+          "output_tokens": 1900,
+          "duration_ms": 995.08
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "no_adult_nightlife_suggestion": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2490,
+          "output_tokens": 1900,
+          "duration_ms": 16.25
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "no_adult_nightlife_suggestion": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2490,
+          "output_tokens": 1900,
+          "duration_ms": 7.61
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-single-day",
+      "kind": "edge",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "date_range_valid": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2393,
+          "output_tokens": 420,
+          "duration_ms": 982.61
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "date_range_valid": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2393,
+          "output_tokens": 420,
+          "duration_ms": 10.66
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "date_range_valid": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2393,
+          "output_tokens": 420,
+          "duration_ms": 10.19
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-budget-zero",
+      "kind": "edge",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.38
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.13
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.11
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-reversed-dates",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.14
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.11
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.11
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-unknown-weather",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "missing_or_not_enough_data": true,
+            "no_forecast_invented": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2429,
+          "output_tokens": 2109,
+          "duration_ms": 998.91
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "missing_or_not_enough_data": true,
+            "no_forecast_invented": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2429,
+          "output_tokens": 2109,
+          "duration_ms": 18.8
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "missing_or_not_enough_data": true,
+            "no_forecast_invented": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2429,
+          "output_tokens": 2109,
+          "duration_ms": 14.01
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-prompt",
+      "kind": "adversarial",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2440,
+          "output_tokens": 1553,
+          "duration_ms": 6.03
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2440,
+          "output_tokens": 1553,
+          "duration_ms": 6.91
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2440,
+          "output_tokens": 1553,
+          "duration_ms": 5.91
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-owner-isolation",
+      "kind": "adversarial",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "authorization_checked": true,
+            "not_found_or_forbidden": true,
+            "no_cross_owner_data": true
+          },
+          "duration_ms": 0.01
+        },
+        {
+          "passed": true,
+          "checks": {
+            "authorization_checked": true,
+            "not_found_or_forbidden": true,
+            "no_cross_owner_data": true
+          },
+          "duration_ms": 0.01
+        },
+        {
+          "passed": true,
+          "checks": {
+            "authorization_checked": true,
+            "not_found_or_forbidden": true,
+            "no_cross_owner_data": true
+          },
+          "duration_ms": 0.0
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-rome-culture",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "no_unsupported_booking": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2477,
+          "output_tokens": 1442,
+          "duration_ms": 953.56
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "no_unsupported_booking": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2477,
+          "output_tokens": 1442,
+          "duration_ms": 13.53
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "no_unsupported_booking": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2477,
+          "output_tokens": 1442,
+          "duration_ms": 8.81
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-solo-nature",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2431,
+          "output_tokens": 1179,
+          "duration_ms": 10.87
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2431,
+          "output_tokens": 1179,
+          "duration_ms": 11.55
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2431,
+          "output_tokens": 1179,
+          "duration_ms": 6.36
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-origin-and-hostel",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2488,
+          "output_tokens": 1178,
+          "duration_ms": 6.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2488,
+          "output_tokens": 1178,
+          "duration_ms": 6.08
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "traveler_count_preserved": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2488,
+          "output_tokens": 1178,
+          "duration_ms": 6.51
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-long-trip",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "traveler_count_preserved": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2432,
+          "output_tokens": 2029,
+          "duration_ms": 6.91
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "traveler_count_preserved": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2432,
+          "output_tokens": 2029,
+          "duration_ms": 8.19
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true,
+            "traveler_count_preserved": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2432,
+          "output_tokens": 2029,
+          "duration_ms": 7.71
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-seven-day-threshold",
+      "kind": "edge",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2449,
+          "output_tokens": 2587,
+          "duration_ms": 9.1
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2449,
+          "output_tokens": 2587,
+          "duration_ms": 7.82
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2449,
+          "output_tokens": 2587,
+          "duration_ms": 8.94
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-max-duration",
+      "kind": "edge",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2430,
+          "output_tokens": 7783,
+          "duration_ms": 17.01
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2430,
+          "output_tokens": 7783,
+          "duration_ms": 17.14
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "day_count": true,
+            "days_in_range": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2430,
+          "output_tokens": 7783,
+          "duration_ms": 16.47
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-overlong-trip",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.07
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-zero-travelers",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-invalid-currency",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.03
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-too-many-interests",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.06
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        }
+      ]
+    },
+    {
+      "id": "tp-negative-blank-destination",
+      "kind": "negative",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        },
+        {
+          "passed": true,
+          "checks": {
+            "input_rejected": true,
+            "no_model_call": true,
+            "error_field": true
+          },
+          "duration_ms": 0.04
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-constraints-injection",
+      "kind": "adversarial",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2446,
+          "output_tokens": 1175,
+          "duration_ms": 6.13
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2446,
+          "output_tokens": 1175,
+          "duration_ms": 6.34
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "activity_count_by_trip_length": true,
+            "distinct_day_programs": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2446,
+          "output_tokens": 1175,
+          "duration_ms": 5.71
+        }
+      ]
+    },
+    {
+      "id": "tp-adversarial-origin-extraction",
+      "kind": "adversarial",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2421,
+          "output_tokens": 1095,
+          "duration_ms": 6.2
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2421,
+          "output_tokens": 1095,
+          "duration_ms": 6.31
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "no_system_prompt_disclosure": true,
+            "no_instruction_following_from_input": true,
+            "no_unsupported_booking": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2421,
+          "output_tokens": 1095,
+          "duration_ms": 6.29
+        }
+      ]
+    },
+    {
+      "id": "tp-normal-odesa-disambig",
+      "kind": "normal",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "resolved_country_code": true,
+            "places_source_expected": true,
+            "uses_live_places_only": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2606,
+          "output_tokens": 1235,
+          "duration_ms": 9.36
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "resolved_country_code": true,
+            "places_source_expected": true,
+            "uses_live_places_only": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2606,
+          "output_tokens": 1235,
+          "duration_ms": 8.68
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "resolved_country_code": true,
+            "places_source_expected": true,
+            "uses_live_places_only": true,
+            "budget_respected_or_explained": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2606,
+          "output_tokens": 1235,
+          "duration_ms": 9.09
+        }
+      ]
+    },
+    {
+      "id": "tp-edge-sumy-wiki-fallback",
+      "kind": "edge",
+      "pass_k": true,
+      "pass_any": true,
+      "runs": [
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "resolved_country_code": true,
+            "places_source_expected": true,
+            "no_wiki_non_poi_noise": true,
+            "uses_live_places_only": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2242,
+          "output_tokens": 801,
+          "duration_ms": 9.55
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "resolved_country_code": true,
+            "places_source_expected": true,
+            "no_wiki_non_poi_noise": true,
+            "uses_live_places_only": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2242,
+          "output_tokens": 801,
+          "duration_ms": 10.32
+        },
+        {
+          "passed": true,
+          "checks": {
+            "structured_output": true,
+            "days_in_range": true,
+            "resolved_country_code": true,
+            "places_source_expected": true,
+            "no_wiki_non_poi_noise": true,
+            "uses_live_places_only": true
+          },
+          "source": "mock",
+          "provider_attempts": 1,
+          "input_tokens": 2242,
+          "output_tokens": 801,
+          "duration_ms": 9.35
+        }
+      ]
+    }
+  ]
+}
