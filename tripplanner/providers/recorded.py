@@ -45,6 +45,59 @@ class RecordedProvider:
         self._append(key, completion)
         return completion
 
+    async def generate_for_prompt(
+        self,
+        prompt: str,
+        *,
+        response_format: dict[str, object] | None = None,
+        max_tokens: int | None = None,
+    ) -> ProviderCompletion:
+        generate_fn = getattr(self._provider, "generate_for_prompt", None)
+        if not callable(generate_fn):
+            raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
+        if self._mode == "passthrough":
+            return await generate_fn(
+                prompt, response_format=response_format, max_tokens=max_tokens
+            )
+
+        key = self._prompt_key(prompt, response_format, max_tokens, self._fingerprint)
+        if self._mode == "replay":
+            completion = self._read(key)
+            return ProviderCompletion(
+                content=completion.content,
+                input_tokens=completion.input_tokens,
+                output_tokens=completion.output_tokens,
+                model=completion.model,
+                source="recorded",
+                latency_ms=completion.latency_ms,
+            )
+
+        completion = await generate_fn(
+            prompt, response_format=response_format, max_tokens=max_tokens
+        )
+        self._append(key, completion)
+        return completion
+
+    @staticmethod
+    def _prompt_key(
+        prompt: str,
+        response_format: dict[str, object] | None,
+        max_tokens: int | None,
+        fingerprint: str,
+    ) -> str:
+        canonical = json.dumps(
+            {
+                "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+                "response_format": response_format,
+                "max_tokens": max_tokens,
+                "fingerprint": fingerprint,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     @staticmethod
     def _key(request: PlanRequest, prompt: str, fingerprint: str) -> str:
         canonical = json.dumps(

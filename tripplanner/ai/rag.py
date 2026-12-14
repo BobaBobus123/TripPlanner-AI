@@ -222,12 +222,40 @@ def build_itinerary_chunks(plan: PlanResponse) -> list[KnowledgeChunk]:
     return chunks
 
 
+_ORDINAL_AND_DOMAIN_ALIASES = {
+    "перший": "1",
+    "першого": "1",
+    "першому": "1",
+    "другий": "2",
+    "другого": "2",
+    "другому": "2",
+    "третій": "3",
+    "третього": "3",
+    "третьому": "3",
+    "четвертий": "4",
+    "четвертого": "4",
+    "четвертому": "4",
+    "вартість": "бюджет",
+    "коштує": "бюджет",
+    "гроші": "бюджет",
+    "витрати": "бюджет",
+    "дощ": "погода",
+    "температура": "погода",
+    "опади": "погода",
+    "метро": "транспорт",
+    "трамвай": "транспорт",
+    "автобус": "транспорт",
+    "проїзд": "транспорт",
+}
+
+
 def _word_tokens(text: str) -> list[str]:
-    return [
+    tokens = [
         tok
         for tok in _TOKEN_RE.findall(text.casefold())
         if tok not in _STOP_WORDS and (len(tok) >= 2 or tok.isdigit())
     ]
+    return [_ORDINAL_AND_DOMAIN_ALIASES.get(tok, tok) for tok in tokens]
 
 
 def _hybrid_features(text: str) -> Counter[str]:
@@ -238,6 +266,24 @@ def _hybrid_features(text: str) -> Counter[str]:
             for i in range(len(word) - 3):
                 counts[f"ng:{word[i:i + 4]}"] += 1
     return counts
+
+
+def compute_retrieval_metrics(
+    retrieved: list[RetrievedChunk],
+    expected_keywords: list[str],
+    *,
+    k: int = 4,
+) -> dict[str, float]:
+    """Compute hit@k and term recall@k over top-k retrieved chunks."""
+    window = retrieved[:k]
+    if not expected_keywords:
+        return {"hit_at_k": 1.0 if window else 0.0, "recall_at_k": 1.0 if window else 0.0}
+    haystack = " ".join(f"{c.title} {c.section} {c.text}" for c in window).casefold()
+    matched = sum(1 for kw in expected_keywords if kw.casefold() in haystack)
+    return {
+        "hit_at_k": 1.0 if matched > 0 else 0.0,
+        "recall_at_k": round(matched / len(expected_keywords), 4),
+    }
 
 
 def _matches_destination(chunk: KnowledgeChunk, destination: str) -> bool:

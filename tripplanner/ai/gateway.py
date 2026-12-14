@@ -53,6 +53,35 @@ class ProviderGateway:
         *,
         deadline: float | None = None,
     ) -> ProviderCompletion:
+        return await self._execute_with_retry(
+            lambda: self._provider.generate(request, prompt),
+            deadline=deadline,
+        )
+
+    async def generate_for_prompt(
+        self,
+        prompt: str,
+        *,
+        response_format: dict[str, object] | None = None,
+        max_tokens: int | None = None,
+        deadline: float | None = None,
+    ) -> ProviderCompletion:
+        generate_fn = getattr(self._provider, "generate_for_prompt", None)
+        if not callable(generate_fn):
+            raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
+        return await self._execute_with_retry(
+            lambda: generate_fn(
+                prompt, response_format=response_format, max_tokens=max_tokens
+            ),
+            deadline=deadline,
+        )
+
+    async def _execute_with_retry(
+        self,
+        call_fn: Callable[[], Awaitable[ProviderCompletion]],
+        *,
+        deadline: float | None = None,
+    ) -> ProviderCompletion:
         if self._breaker_store is None:
             allowed = self._circuit_breaker.acquire()
             snapshot = self._circuit_breaker.snapshot()
@@ -79,7 +108,7 @@ class ProviderGateway:
                 try:
                     async with self._semaphore:
                         async with asyncio.timeout(remaining):
-                            completion = await self._provider.generate(request, prompt)
+                            completion = await call_fn()
                 except TimeoutError:
                     failure = ProviderFailure(ErrorCode.PROVIDER_TIMEOUT)
                 except ProviderFailure as exc:

@@ -16,3 +16,13 @@ class ProviderCompletion:
 
 class PlanProvider(Protocol):
     async def generate(self, request: PlanRequest, prompt: str) -> ProviderCompletion: ...
+
+
+class PromptProvider(Protocol):
+    async def generate_for_prompt(
+        self,
+        prompt: str,
+        *,
+        response_format: dict[str, object] | None = None,
+        max_tokens: int | None = None,
+    ) -> ProviderCompletion: ...

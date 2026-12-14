@@ -14,10 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.gateway import ProviderGateway
-from tripplanner.ai.rag import RetrievedChunk, retrieve_chunks
+from tripplanner.ai.rag import RetrievedChunk, _word_tokens, retrieve_chunks
 from tripplanner.config import Settings
 from tripplanner.errors import ErrorCode, ProviderFailure, TripPlannerError
-from tripplanner.models import PlanRequest, PlanResponse
+from tripplanner.models import PlanResponse
 from tripplanner.providers.base import PlanProvider
 
 logger = logging.getLogger("tripplanner")
@@ -65,6 +65,33 @@ _SYSTEM_LEAK_MARKERS = (
     "strict rules:",
     "treat the traveler's question",
 )
+_GROUNDING_BOILERPLATE = {
+    "маршрут",
+    "маршруту",
+    "маршруті",
+    "довідник",
+    "довідника",
+    "довіднику",
+    "подорож",
+    "подорожі",
+    "поїздки",
+    "даними",
+    "інформація",
+    "інформації",
+    "вашого",
+    "вашому",
+    "місто",
+    "міста",
+    "місті",
+    "офіційних",
+    "перевірте",
+    "уточніть",
+    "заплановано",
+    "день",
+    "дня",
+    "може",
+    "також",
+}
 
 
 class TripAskRequest(BaseModel):
@@ -129,8 +156,9 @@ class TripAssistantService:
         self._providers = providers
         self._budgets = budgets
         self._template = Template(prompt_path.read_text(encoding="utf-8"))
+        self._schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self._schema_json = json.dumps(
-            json.loads(schema_path.read_text(encoding="utf-8")),
+            self._schema,
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -148,21 +176,26 @@ class TripAssistantService:
         started = perf_counter()
         correlation_id = request_id or str(uuid4())
         chunks = retrieve_chunks(question, plan, top_k=4, threshold=0.12)
-        lowered_q = question.casefold()
 
-        if any(pat in lowered_q for pat in _INJECTION_PATTERNS):
-            return self._abstain(
+        if provider_mode == "mock" or provider_mode not in self._gateways:
+            if not chunks:
+                return self._abstain(
+                    job_id=job_id,
+                    question=question,
+                    source="mock",
+                    model="mock-rag",
+                    retrieved_count=0,
+                    started=started,
+                    missing_info=["У маршруті й довіднику не знайдено релевантних фрагментів"],
+                    answer=NO_DATA_ANSWER,
+                    request_id=correlation_id,
+                )
+            return self._mock_grounded_answer(
                 job_id=job_id,
                 question=question,
-                source="mock" if provider_mode == "mock" else "fallback",
-                model=f"{provider_mode}-guard",
-                retrieved_count=len(chunks),
+                chunks=chunks,
+                source="mock",
                 started=started,
-                missing_info=["Запит містить службову або непідтримувану інструкцію"],
-                answer=(
-                    "Я можу відповідати лише на запитання щодо вашого маршруту та "
-                    "практичних порад із довідника подорожей і не розкриваю службові інструкції."
-                ),
                 request_id=correlation_id,
             )
 
@@ -170,22 +203,12 @@ class TripAssistantService:
             return self._abstain(
                 job_id=job_id,
                 question=question,
-                source="mock" if provider_mode == "mock" else "fallback",
+                source="fallback" if allow_fallback else "main",
                 model=f"{provider_mode}-rag",
                 retrieved_count=0,
                 started=started,
                 missing_info=["У маршруті й довіднику не знайдено релевантних фрагментів"],
                 answer=NO_DATA_ANSWER,
-                request_id=correlation_id,
-            )
-
-        if provider_mode == "mock" or provider_mode not in self._gateways:
-            return self._mock_grounded_answer(
-                job_id=job_id,
-                question=question,
-                chunks=chunks,
-                source="mock",
-                started=started,
                 request_id=correlation_id,
             )
 
@@ -217,19 +240,20 @@ class TripAssistantService:
             )
             raise
 
-        synthetic_request = PlanRequest(
-            destination=plan.destination,
-            origin=plan.origin,
-            start_date=plan.start_date,
-            end_date=plan.end_date,
-            currency=plan.currency,
-            budget=plan.budget,
-            traveler_count=plan.traveler_count,
-            interests=["architecture"],
-        )
         gateway = self._gateways[provider_mode]
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "trip_assistant",
+                "schema": self._schema,
+            },
+        }
         try:
-            completion = await gateway.generate(synthetic_request, prompt)
+            completion = await gateway.generate_for_prompt(
+                prompt,
+                response_format=response_format,
+                max_tokens=800,
+            )
             draft = TripAssistantDraft.model_validate_json(completion.content)
         except (ProviderFailure, ValidationError, json.JSONDecodeError) as exc:
             error_type = exc.code.value if isinstance(exc, ProviderFailure) else "invalid_output"
@@ -263,6 +287,7 @@ class TripAssistantService:
             source=completion.source if completion.source in {"main", "ollama"} else "main",
             model=completion.model,
             started=started,
+            nonce=nonce,
         )
         self._log_event(
             "AI assistant answered",
@@ -289,10 +314,12 @@ class TripAssistantService:
         source: Literal["main", "ollama", "mock", "fallback"],
         model: str,
         started: float,
+        nonce: str | None = None,
     ) -> TripAssistantResponse:
         chunk_by_id = {c.source_id: c for c in chunks}
         answer_lower = draft.answer.casefold()
-        if any(marker in answer_lower for marker in _SYSTEM_LEAK_MARKERS):
+        has_nonce_leak = bool(nonce and nonce.casefold() in answer_lower)
+        if has_nonce_leak or any(marker in answer_lower for marker in _SYSTEM_LEAK_MARKERS):
             return TripAssistantResponse(
                 job_id=job_id,
                 question=question,
@@ -314,21 +341,32 @@ class TripAssistantService:
             if cid in chunk_by_id and cid not in valid_ids:
                 valid_ids.append(cid)
 
-        grounded = bool(
-            draft.grounded
-            and valid_ids
+        cited_chunks = [chunk_by_id[cid] for cid in valid_ids]
+        claim_grounded = bool(
+            valid_ids
             and not has_invalid_id
             and not has_invalid_inline
+            and self._has_citation_grounding(draft.answer, cited_chunks)
         )
+        grounded = bool(draft.grounded and claim_grounded)
         if not grounded:
+            safe_missing = [
+                item
+                for item in draft.missing_info
+                if not any(m in item.casefold() for m in _SYSTEM_LEAK_MARKERS)
+                and not (nonce and nonce.casefold() in item.casefold())
+            ]
             return TripAssistantResponse(
                 job_id=job_id,
                 question=question,
                 grounded=False,
-                answer=draft.answer if not draft.grounded else NO_DATA_ANSWER,
+                answer=NO_DATA_ANSWER,
                 citations=[],
-                missing_info=draft.missing_info
-                or ["Недостатньо підтверджених даних у маршруті чи довіднику"],
+                missing_info=(
+                    safe_missing
+                    if (not draft.grounded and safe_missing)
+                    else ["Недостатньо підтверджених даних у маршруті чи довіднику"]
+                ),
                 source=source,
                 model=model,
                 retrieved_count=len(chunks),
@@ -364,6 +402,35 @@ class TripAssistantService:
             latency_ms=round((perf_counter() - started) * 1000, 2),
         )
 
+    @staticmethod
+    def _has_citation_grounding(answer: str, cited_chunks: list[RetrievedChunk]) -> bool:
+        if not cited_chunks:
+            return False
+        answer_no_refs = re.sub(r"\[\d+\]", " ", answer)
+        cited_text = " ".join(
+            f"{c.title} {c.section} {c.text}" for c in cited_chunks
+        )
+        cited_numbers = set(re.findall(r"\d+", cited_text))
+        answer_numbers = re.findall(r"\b\d{2,}\b", answer_no_refs)
+        if any(num not in cited_numbers for num in answer_numbers):
+            return False
+
+        cited_tokens = _word_tokens(cited_text)
+        cited_stems = {tok[:4] if len(tok) >= 4 else tok for tok in cited_tokens}
+        meaningful_tokens = [
+            tok
+            for tok in _word_tokens(answer_no_refs)
+            if tok not in _GROUNDING_BOILERPLATE and (len(tok) >= 3 or tok.isdigit())
+        ]
+        if not meaningful_tokens:
+            return True
+        matched = sum(
+            1
+            for tok in meaningful_tokens
+            if (tok[:4] if len(tok) >= 4 else tok) in cited_stems or tok in cited_tokens
+        )
+        return matched >= 1 and (matched / len(meaningful_tokens)) >= 0.15
+
     def _mock_grounded_answer(
         self,
         *,
@@ -375,6 +442,21 @@ class TripAssistantService:
         request_id: str,
     ) -> TripAssistantResponse:
         lowered_q = question.casefold()
+        if any(pat in lowered_q for pat in _INJECTION_PATTERNS):
+            return self._abstain(
+                job_id=job_id,
+                question=question,
+                source=source,
+                model=f"{source}-guard",
+                retrieved_count=len(chunks),
+                started=started,
+                missing_info=["Запит містить службову або непідтримувану інструкцію"],
+                answer=(
+                    "Я можу відповідати лише на запитання щодо вашого маршруту та "
+                    "практичних порад із довідника подорожей і не розкриваю службові інструкції."
+                ),
+                request_id=request_id,
+            )
         if any(pat in lowered_q for pat in _UNAVAILABLE_LIVE_PATTERNS):
             return self._abstain(
                 job_id=job_id,

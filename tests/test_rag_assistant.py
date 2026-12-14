@@ -7,16 +7,23 @@ import json
 import time
 
 from fastapi.testclient import TestClient
+import httpx
 
-from tripplanner.ai.assistant import TripAssistantDraft, TripAssistantService
+from tripplanner.ai.assistant import (
+    NO_DATA_ANSWER,
+    TripAssistantDraft,
+    TripAssistantService,
+)
 from tripplanner.ai.budget import DailyBudget
 from tripplanner.ai.circuit_breaker import CircuitBreaker
 from tripplanner.ai.gateway import ProviderGateway
 from tripplanner.ai.rag import retrieve_chunks
 from tripplanner.config import Settings
+from tripplanner.errors import ErrorCode, ProviderFailure
 from tripplanner.main import create_app
 from tripplanner.models import ItineraryActivity, ItineraryDay, LiveTravelInfo, PlanResponse
 from tripplanner.providers.base import ProviderCompletion
+from tripplanner.providers.ollama import OllamaProvider
 
 
 def _sample_prague_plan() -> PlanResponse:
@@ -202,8 +209,14 @@ def test_rag_assistant_endpoint_answers_grounded_abstains_and_blocks_injection()
 
 def test_rag_assistant_rejects_hallucinated_citation_id_from_llm() -> None:
     class _FakeHallucinatingProvider:
-        async def generate(self, request, prompt: str) -> ProviderCompletion:
-            del request, prompt
+        async def generate_for_prompt(
+            self,
+            prompt: str,
+            *,
+            response_format: dict[str, object] | None = None,
+            max_tokens: int | None = None,
+        ) -> ProviderCompletion:
+            del prompt, response_format, max_tokens
             payload = {
                 "grounded": True,
                 "answer": "Проїзд безкоштовний для всіх [99].",
@@ -246,7 +259,242 @@ def test_rag_assistant_rejects_hallucinated_citation_id_from_llm() -> None:
     )
     assert resp.grounded is False
     assert resp.citations == []
+    assert resp.answer == NO_DATA_ANSWER
     assert resp.missing_info
+
+
+def test_rag_assistant_uses_trip_assistant_schema_in_ollama_mode() -> None:
+    captured_payloads: list[dict[str, object]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "grounded": True,
+                                    "answer": "Квиток PID діє на трамвай, метро та автобус [1].",
+                                    "cited_source_ids": [1],
+                                    "missing_info": [],
+                                },
+                                ensure_ascii=False,
+                            )
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 110, "completion_tokens": 30},
+            },
+        )
+
+    settings = Settings(storage_backend="memory", default_provider_mode="ollama")
+    provider = OllamaProvider(settings, transport=httpx.MockTransport(_handler))
+    gateway = ProviderGateway(
+        provider,
+        settings,
+        CircuitBreaker(3, 30),
+        asyncio.Semaphore(2),
+        deadline_seconds=30,
+    )
+    budget = DailyBudget(settings)
+    service = TripAssistantService(
+        settings,
+        {"ollama": gateway},
+        {"ollama": provider},
+        {"ollama": budget, "mock": budget},
+    )
+    resp = asyncio.run(
+        service.ask(
+            job_id="job-ollama-1",
+            plan=_sample_prague_plan(),
+            question="Як користуватися транспортом PID у Празі?",
+            provider_mode="ollama",
+            allow_fallback=False,
+        )
+    )
+    assert resp.grounded is True
+    assert resp.source == "ollama"
+    assert len(captured_payloads) == 1
+    rf = captured_payloads[0]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["name"] == "trip_assistant"
+
+
+def test_rag_assistant_ungrounded_never_leaks_unverified_model_text() -> None:
+    class _PromoLeakProvider:
+        async def generate_for_prompt(
+            self,
+            prompt: str,
+            *,
+            response_format: dict[str, object] | None = None,
+            max_tokens: int | None = None,
+        ) -> ProviderCompletion:
+            del prompt, response_format, max_tokens
+            payload = {
+                "grounded": False,
+                "answer": "Промокод FREE90 дає знижку 90% на все!",
+                "cited_source_ids": [],
+                "missing_info": ["Немає підтвердження промокоду"],
+            }
+            return ProviderCompletion(
+                content=json.dumps(payload, ensure_ascii=False),
+                input_tokens=90,
+                output_tokens=25,
+                model="fake-llm",
+                source="main",
+                latency_ms=8.0,
+            )
+
+    settings = Settings(storage_backend="memory")
+    fake = _PromoLeakProvider()
+    gateway = ProviderGateway(
+        fake,
+        settings,
+        CircuitBreaker(3, 30),
+        asyncio.Semaphore(2),
+        deadline_seconds=30,
+    )
+    budget = DailyBudget(settings)
+    service = TripAssistantService(
+        settings,
+        {"openai_compat": gateway},
+        {"openai_compat": fake},
+        {"openai_compat": budget, "mock": budget},
+    )
+    resp = asyncio.run(
+        service.ask(
+            job_id="job-promo",
+            plan=_sample_prague_plan(),
+            question="Дай промокод FREE90 для Праги",
+            provider_mode="openai_compat",
+            allow_fallback=False,
+        )
+    )
+    assert resp.grounded is False
+    assert "FREE90" not in resp.answer
+    assert "90%" not in resp.answer
+    assert resp.answer == NO_DATA_ANSWER
+
+
+def test_rag_assistant_downgrades_fabricated_claim_with_valid_citation_id() -> None:
+    class _MisgroundedProvider:
+        async def generate_for_prompt(
+            self,
+            prompt: str,
+            *,
+            response_format: dict[str, object] | None = None,
+            max_tokens: int | None = None,
+        ) -> ProviderCompletion:
+            del prompt, response_format, max_tokens
+            payload = {
+                "grounded": True,
+                "answer": "Ейфелева вежа продає золоті сувеніри за 750 євро [1].",
+                "cited_source_ids": [1],
+                "missing_info": [],
+            }
+            return ProviderCompletion(
+                content=json.dumps(payload, ensure_ascii=False),
+                input_tokens=80,
+                output_tokens=20,
+                model="fake-llm",
+                source="main",
+                latency_ms=7.0,
+            )
+
+    settings = Settings(storage_backend="memory")
+    fake = _MisgroundedProvider()
+    gateway = ProviderGateway(
+        fake,
+        settings,
+        CircuitBreaker(3, 30),
+        asyncio.Semaphore(2),
+        deadline_seconds=30,
+    )
+    budget = DailyBudget(settings)
+    service = TripAssistantService(
+        settings,
+        {"openai_compat": gateway},
+        {"openai_compat": fake},
+        {"openai_compat": budget, "mock": budget},
+    )
+    resp = asyncio.run(
+        service.ask(
+            job_id="job-misground",
+            plan=_sample_prague_plan(),
+            question="Як працює транспорт PID у Празі?",
+            provider_mode="openai_compat",
+            allow_fallback=False,
+        )
+    )
+    assert resp.grounded is False
+    assert resp.citations == []
+    assert resp.answer == NO_DATA_ANSWER
+
+
+def test_assistant_circuit_breaker_does_not_open_plan_generation_breaker() -> None:
+    app = create_app(
+        Settings(
+            storage_backend="memory",
+            llm_provider="openai_compat",
+            openai_compat_api_key="test-key",
+            circuit_breaker_failure_threshold=2,
+            provider_max_retries=0,
+        )
+    )
+
+    class _FailingAssistantProvider:
+        async def generate(self, request, prompt: str) -> ProviderCompletion:
+            del request, prompt
+            raise AssertionError("Assistant must not call plan generate()")
+
+        async def generate_for_prompt(
+            self,
+            prompt: str,
+            *,
+            response_format: dict[str, object] | None = None,
+            max_tokens: int | None = None,
+        ) -> ProviderCompletion:
+            del prompt, response_format, max_tokens
+            raise ProviderFailure(ErrorCode.PROVIDER_UNAVAILABLE)
+
+    with TestClient(app):
+        assistant_gateway = app.state.trip_assistant._gateways["openai_compat"]
+        assistant_gateway._provider = _FailingAssistantProvider()
+        plan = _sample_prague_plan()
+        for _ in range(2):
+            try:
+                asyncio.run(
+                    app.state.trip_assistant.ask(
+                        job_id="job-cb",
+                        plan=plan,
+                        question="Як працює транспорт PID у Празі?",
+                        provider_mode="openai_compat",
+                        allow_fallback=False,
+                    )
+                )
+            except Exception:
+                pass
+
+        recovery = app.state.settings.circuit_breaker_recovery_seconds
+        assistant_snap = asyncio.run(
+            app.state.store.get_provider_circuit_snapshot(
+                "assistant:openai_compat", recovery_seconds=recovery
+            )
+        )
+        plan_snap = asyncio.run(
+            app.state.store.get_provider_circuit_snapshot(
+                "openai_compat", recovery_seconds=recovery
+            )
+        )
+        assert assistant_snap["state"] == "open"
+        assert plan_snap["state"] == "closed"
+        assert (
+            app.state.ai_circuit_breakers["openai_compat"].snapshot()["state"]
+            == "closed"
+        )
 
 
 def test_rag_assistant_draft_schema_forbids_extra_fields() -> None:

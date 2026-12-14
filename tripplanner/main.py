@@ -220,29 +220,41 @@ def create_app(
     provider_semaphore = asyncio.Semaphore(
         app_settings.max_concurrent_ai_requests
     )
-    circuit_breakers = {
-        mode: CircuitBreaker(
-            app_settings.circuit_breaker_failure_threshold,
-            app_settings.circuit_breaker_recovery_seconds,
-        )
-        for mode in providers
-    }
-    provider_gateways = {
-        mode: ProviderGateway(
-            selected_provider,
-            app_settings,
-            circuit_breakers[mode],
-            provider_semaphore,
-            deadline_seconds=(
-                app_settings.ollama_overall_deadline_seconds
-                if mode == "ollama"
-                else app_settings.overall_deadline_seconds
-            ),
-            breaker_store=repository,
-            provider_mode=mode,
-        )
-        for mode, selected_provider in providers.items()
-    }
+    def _build_circuit_breakers() -> dict[str, CircuitBreaker]:
+        return {
+            mode: CircuitBreaker(
+                app_settings.circuit_breaker_failure_threshold,
+                app_settings.circuit_breaker_recovery_seconds,
+            )
+            for mode in providers
+        }
+
+    def _build_gateways(
+        breakers: dict[str, CircuitBreaker], *, mode_prefix: str = ""
+    ) -> dict[str, ProviderGateway]:
+        return {
+            mode: ProviderGateway(
+                selected_provider,
+                app_settings,
+                breakers[mode],
+                provider_semaphore,
+                deadline_seconds=(
+                    app_settings.ollama_overall_deadline_seconds
+                    if mode == "ollama"
+                    else app_settings.overall_deadline_seconds
+                ),
+                breaker_store=repository,
+                provider_mode=f"{mode_prefix}{mode}",
+            )
+            for mode, selected_provider in providers.items()
+        }
+
+    circuit_breakers = _build_circuit_breakers()
+    provider_gateways = _build_gateways(circuit_breakers)
+    assistant_circuit_breakers = _build_circuit_breakers()
+    assistant_gateways = _build_gateways(
+        assistant_circuit_breakers, mode_prefix="assistant:"
+    )
     budgets_by_mode = {
         mode: (daily_budget if mode == "openai_compat" else zero_cost_budget)
         for mode in providers
@@ -268,7 +280,7 @@ def create_app(
     orchestrator = orchestrators[app_settings.default_provider_mode]
     assistant_service = TripAssistantService(
         app_settings,
-        provider_gateways,
+        assistant_gateways,
         providers,
         budgets_by_mode,
     )
@@ -278,6 +290,7 @@ def create_app(
     app.state.providers = providers
     app.state.plan_orchestrators = orchestrators
     app.state.ai_circuit_breakers = circuit_breakers
+    app.state.assistant_circuit_breakers = assistant_circuit_breakers
     app.state.live_travel_service = live_travel_service
     app.state.google_maps_service = google_maps_service
     app.state.database = database
