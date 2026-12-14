@@ -2407,3 +2407,40 @@ $focus-offset: 3px;
     margin-top: 8px;
   }
 }
+
+.live-data-banner {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-elevated);
+  display: grid;
+  gap: 8px;
+}
+
+.live-data-banner.is-warning {
+  border-color: rgb(217 119 6 / 45%);
+  background: rgb(251 191 36 / 10%);
+}
+
+.live-data-meta,
+.live-data-warning {
+  margin: 0;
+  font-size: .86rem;
+}
+
+.live-data-warning {
+  color: #92400e;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .live-data-warning {
+  color: #fde68a;
+}
+
+.live-data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

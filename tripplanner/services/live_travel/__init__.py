@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any
+import logging
 
 import httpx
 
@@ -8,22 +8,18 @@ from tripplanner.services.city_guides import (
     city_guide_location,
     city_guide_places,
 )
-from tripplanner.services.live_travel.enrichment import EnrichmentMixin
-from tripplanner.services.live_travel.geocoding import GeocodingMixin
-from tripplanner.services.live_travel.helpers import (
-    _merge_places,
-    _valid_coordinates,
-)
-from tripplanner.services.live_travel.places import PlacesMixin
-from tripplanner.services.live_travel.weather import WeatherMixin
+from tripplanner.services.live_travel.enrichment import EnrichmentClient
+from tripplanner.services.live_travel.geocoding import GeocodingClient
+from tripplanner.services.live_travel.helpers import _merge_places
+from tripplanner.services.live_travel.places import PlacesClient
+from tripplanner.services.live_travel.weather import WeatherClient
+
+logger = logging.getLogger("tripplanner.live_travel")
 
 
-class LiveTravelService(
-    GeocodingMixin,
-    WeatherMixin,
-    EnrichmentMixin,
-    PlacesMixin,
-):
+class LiveTravelService:
+    """Coordinates geocoding, weather, POI discovery, and reference enrichment."""
+
     def __init__(
         self,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -31,12 +27,10 @@ class LiveTravelService(
         nominatim_base_url: str = "https://nominatim.openstreetmap.org",
     ) -> None:
         self._transport = transport
-        self._nominatim_base_url = nominatim_base_url.rstrip("/")
-        self._nominatim_lock = asyncio.Lock()
-        self._nominatim_last_request: float | None = None
-        self._geocode_cache: dict[
-            str, tuple[float, dict[str, Any] | None]
-        ] = {}
+        self._geocoding = GeocodingClient(nominatim_base_url=nominatim_base_url)
+        self._weather = WeatherClient()
+        self._enrichment = EnrichmentClient()
+        self._places = PlacesClient(allow_wikipedia_fallback=transport is None)
 
     async def search_destinations(self, query: str) -> list[str]:
         query = query.strip()
@@ -53,21 +47,7 @@ class LiveTravelService(
                     )
                 },
             ) as client:
-                results = await self._search_geocoding(client, query, count=8)
-
-        suggestions: list[str] = []
-        seen: set[str] = set()
-        for result in results:
-            parts = [
-                value.strip()
-                for key in ("name", "admin1", "country")
-                if isinstance((value := result.get(key)), str) and value.strip()
-            ]
-            label = ", ".join(dict.fromkeys(parts))
-            if label and len(label) <= 100 and label.casefold() not in seen:
-                suggestions.append(label)
-                seen.add(label.casefold())
-        return suggestions
+                return await self._geocoding.search_destinations(client, query)
 
     async def collect(self, request: PlanRequest) -> LiveTravelInfo:
         guides = city_guide_places(request.destination)
@@ -83,46 +63,34 @@ class LiveTravelService(
                         )
                     },
                 ) as client:
-                    location = await self._geocode(client, request.destination)
+                    location = await self._geocoding.geocode(client, request.destination)
                     if location is None:
                         guide_location = city_guide_location(request.destination)
                         if guide_location is None:
                             return LiveTravelInfo(
                                 attractions=guides,
+                                places_source="Offline guide" if guides else "None",
                                 sources=["Offline guide"] if guides else [],
+                                data_warnings=(
+                                    []
+                                    if guides
+                                    else ["Не вдалося знайти координати напрямку в зовнішніх геокодерах."]
+                                ),
                             )
                         latitude, longitude, country_code = guide_location
                         location = {
                             "latitude": latitude,
                             "longitude": longitude,
                             "country_code": country_code,
+                            "resolved_location": request.destination.strip()[:160],
+                            "geocoder": "offline-guide",
+                            "geocoding_ambiguous": False,
+                            "location_alternatives": [],
                         }
 
                     latitude = location["latitude"]
                     longitude = location["longitude"]
                     country_code = location.get("country_code")
-                    weather_task = self._weather(
-                        client, latitude, longitude, request.start_date, request.end_date
-                    )
-                    climate_task = self._climate_summary(
-                        client,
-                        latitude,
-                        longitude,
-                        request.start_date,
-                        request.end_date,
-                        request.weather_required,
-                    )
-                    attractions_task = self._overpass(
-                        client, latitude, longitude
-                    )
-                    accommodations_task = self._overpass_accommodations(
-                        client, latitude, longitude
-                    )
-                    country_task = self._country_details(client, country_code)
-                    holidays_task = self._public_holidays(
-                        client, country_code, request.start_date, request.end_date
-                    )
-                    summary_task = self._city_summary(client, request.destination)
                     (
                         (weather, weather_ok),
                         climate,
@@ -132,31 +100,62 @@ class LiveTravelService(
                         holidays,
                         city_summary,
                     ) = await asyncio.gather(
-                        weather_task,
-                        climate_task,
-                        attractions_task,
-                        accommodations_task,
-                        country_task,
-                        holidays_task,
-                        summary_task,
+                        self._weather.get_weather(
+                            client, latitude, longitude, request.start_date, request.end_date
+                        ),
+                        self._weather.get_climate_summary(
+                            client,
+                            latitude,
+                            longitude,
+                            request.start_date,
+                            request.end_date,
+                            request.weather_required,
+                        ),
+                        self._places.get_attractions(client, latitude, longitude),
+                        self._places.get_accommodations(client, latitude, longitude),
+                        self._enrichment.get_country_details(client, country_code),
+                        self._enrichment.get_public_holidays(
+                            client, country_code, request.start_date, request.end_date
+                        ),
+                        self._enrichment.get_city_summary(client, request.destination),
                     )
-                    currency = await self._currency_conversion(
+                    currency = await self._enrichment.get_currency_conversion(
                         client, request, local_currency
                     )
                     places = _merge_places(guides, attractions)
-                    walking_estimate = await self._walking_estimate(client, places)
+                    walking_estimate = await self._enrichment.get_walking_estimate(
+                        client, places
+                    )
         except TimeoutError:
             return LiveTravelInfo(
                 attractions=guides,
+                places_source="Offline guide" if guides else "None",
                 sources=["Offline guide"] if guides else [],
+                data_warnings=["Перевищено час очікування довідкових геосервісів."],
             )
 
+        has_osm_places = any(p.source == "OpenStreetMap" for p in attractions)
+        has_wiki_places = any(p.source == "Wikipedia" for p in attractions)
+        if has_osm_places and guides:
+            places_source = "Mixed"
+        elif has_osm_places:
+            places_source = "OpenStreetMap"
+        elif has_wiki_places and guides:
+            places_source = "Mixed"
+        elif has_wiki_places:
+            places_source = "Wikipedia"
+        elif guides:
+            places_source = "Offline guide"
+        else:
+            places_source = "None"
+
         sources = ["Offline guide"] if guides else []
-        if location.get("geocoder") == "nominatim":
+        geocoder = location.get("geocoder")
+        if geocoder == "nominatim":
             sources.append("© OpenStreetMap contributors (Nominatim)")
         if weather_ok:
             sources.append("Open-Meteo")
-        if any(p.source == "OpenStreetMap" for p in attractions) or accommodations:
+        if has_osm_places or accommodations:
             sources.append("OpenStreetMap")
         if climate is not None and climate.source not in sources:
             sources.append(climate.source)
@@ -166,11 +165,43 @@ class LiveTravelService(
             sources.append("Nager.Date")
         if country_info is not None and "REST Countries" not in sources:
             sources.append("REST Countries")
-        if city_summary is not None or any(p.source == "Wikipedia" for p in attractions):
+        if city_summary is not None or has_wiki_places:
             if "Wikipedia" not in sources:
                 sources.append("Wikipedia")
         if walking_estimate is not None:
             sources.append("OSRM")
+
+        resolved_location = location.get("resolved_location")
+        geocoding_ambiguous = bool(location.get("geocoding_ambiguous", False))
+        alternatives = list(location.get("location_alternatives") or [])
+        data_warnings: list[str] = []
+        if geocoding_ambiguous and resolved_location:
+            data_warnings.append(
+                f"Назва міста знайдена в кількох країнах; обрано «{resolved_location}». "
+                "За потреби уточніть країну через кому."
+            )
+        if has_wiki_places and not has_osm_places:
+            data_warnings.append(
+                "Сервіс OpenStreetMap Overpass не відповів; місця підібрано через резервний пошук Wikipedia."
+            )
+        if geocoder in {"nominatim", "offline-guide"} or geocoding_ambiguous or (has_wiki_places and not has_osm_places):
+            reason = (
+                "wikipedia_places_fallback"
+                if (has_wiki_places and not has_osm_places)
+                else "geocoding_ambiguous"
+                if geocoding_ambiguous
+                else f"geocoder_{geocoder}"
+            )
+            logger.info(
+                "Live travel fallback used",
+                extra={
+                    "geocoder": str(geocoder or "unknown"),
+                    "places_source": places_source.lower().replace(" ", "_"),
+                    "fallback_reason": reason,
+                    "geocoding_ambiguous": geocoding_ambiguous,
+                    "candidates_count": len(alternatives),
+                },
+            )
 
         return LiveTravelInfo(
             latitude=latitude,
@@ -187,6 +218,12 @@ class LiveTravelService(
             attractions=places,
             accommodations=accommodations,
             sources=sources,
+            resolved_location=resolved_location,
+            geocoder=geocoder,
+            geocoding_ambiguous=geocoding_ambiguous,
+            location_alternatives=alternatives,
+            places_source=places_source,
+            data_warnings=data_warnings,
         )
 
 __all__ = ["LiveTravelService"]

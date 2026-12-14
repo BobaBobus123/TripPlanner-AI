@@ -232,3 +232,46 @@ def test_ai_plan_failed_event_logs_all_required_error_fields_without_secrets(tmp
     assert payload["total_duration_ms"] == 30120.4
     assert "api_key" not in payload
     assert "nvapi-secret-leak" not in raw
+
+
+def test_jsonl_handler_allows_live_information_layer_and_fallback_event(tmp_path) -> None:
+    path = tmp_path / "app.jsonl"
+    handler = AllowlistedJsonlHandler(path, max_bytes=4096, backup_count=1)
+    ctx_record = logging.LogRecord(
+        name="tripplanner.ai",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="AI context assembled",
+        args=(),
+        exc_info=None,
+    )
+    ctx_record.context_hash = "c" * 64
+    ctx_record.context_tokens_estimate = 500
+    ctx_record.context_token_budget = 3000
+    ctx_record.context_layers = ("trip", "live_information", "preferences.interests")
+    ctx_record.context_truncated = False
+    handler.emit(ctx_record)
+
+    fb_record = logging.LogRecord(
+        name="tripplanner.live_travel",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=2,
+        msg="Live travel fallback used",
+        args=(),
+        exc_info=None,
+    )
+    fb_record.geocoder = "open-meteo"
+    fb_record.places_source = "wikipedia"
+    fb_record.fallback_reason = "wikipedia_places_fallback"
+    fb_record.geocoding_ambiguous = True
+    fb_record.candidates_count = 3
+    handler.emit(fb_record)
+    handler.close()
+
+    entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert entries[0]["context_layers"] == ["trip", "live_information", "preferences.interests"]
+    assert entries[1]["event"] == "live_travel_fallback_used"
+    assert entries[1]["places_source"] == "wikipedia"
+    assert entries[1]["geocoding_ambiguous"] is True

@@ -11,8 +11,76 @@ from tripplanner.services.live_travel.helpers import (
 )
 
 
-class PlacesMixin:
-    async def _overpass(
+_WIKI_NON_POI_MARKERS = (
+    "arrondissement",
+    "administrative division",
+    "commune in",
+    "department of",
+    "municipality",
+    "oblast",
+    "raion",
+    "county",
+    "province",
+    "diocese",
+    "archdiocese",
+    "electoral district",
+    "siege of",
+    "battle of",
+    "treaty of",
+    "attack",
+    "shooting",
+    "murder",
+    "massacre",
+    "election",
+    "disaster",
+    "protest",
+    "tramway",
+    "tram network",
+    "tram line",
+    "metro line",
+    "subway line",
+    "railway line",
+    "railway network",
+    "bus network",
+    "airport",
+    "football club",
+    "list of",
+    "history of",
+    "demographics of",
+)
+
+
+def _classify_wiki_category(title: str, description: str) -> str:
+    combined = f"{title} {description}".casefold()
+    if any(k in combined for k in ("museum", "gallery", "exhibition", "kunsthalle", "louvre")):
+        return "museum"
+    if any(k in combined for k in ("park", "garden", "botanical", "zoo", "arboretum", "jardin")):
+        return "park"
+    if any(
+        k in combined
+        for k in (
+            "castle", "palace", "fortress", "citadel", "monument", "memorial",
+            "cathedral", "basilica", "church", "abbey", "synagogue", "mosque",
+            "historic", "square", "plaza", "tower", "gate", "bridge",
+        )
+    ):
+        return "historic"
+    if any(k in combined for k in ("theater", "theatre", "opera", "concert hall", "architecture", "building", "villa")):
+        return "architecture"
+    if any(k in combined for k in ("market", "hall", "bazaar", "cafe", "café", "restaurant", "bakery", "brewery")):
+        return "food"
+    if any(k in combined for k in ("district", "quarter", "neighbourhood", "neighborhood", "old town")):
+        return "district"
+    return "attraction"
+
+
+class PlacesClient:
+    """Fetches tourist POIs and accommodations from Overpass with filtered Wikipedia fallback."""
+
+    def __init__(self, *, allow_wikipedia_fallback: bool = True) -> None:
+        self._allow_wikipedia_fallback = allow_wikipedia_fallback
+
+    async def get_attractions(
         self,
         client: httpx.AsyncClient,
         latitude: float,
@@ -30,7 +98,7 @@ class PlacesMixin:
             ),
         )
         places = await self._fetch_overpass(client, query, 16)
-        if not places and self._transport is None:
+        if not places and self._allow_wikipedia_fallback:
             places = await self._wikipedia_geosearch_places(client, latitude, longitude)
         return places
 
@@ -46,7 +114,7 @@ class PlacesMixin:
                     "list": "geosearch",
                     "gscoord": f"{latitude:.5f}|{longitude:.5f}",
                     "gsradius": 5000,
-                    "gslimit": 16,
+                    "gslimit": 24,
                     "format": "json",
                 },
                 timeout=4.0,
@@ -54,43 +122,85 @@ class PlacesMixin:
             response.raise_for_status()
             payload = response.json()
             items = payload.get("query", {}).get("geosearch", []) if isinstance(payload, dict) else []
+            raw_candidates: list[dict[str, Any]] = [item for item in items if isinstance(item, dict)]
+            page_ids = [
+                str(item["pageid"])
+                for item in raw_candidates
+                if isinstance(item.get("pageid"), int)
+            ][:24]
+            descriptions = await self._fetch_wiki_descriptions(client, page_ids)
+
             places: list[LivePlace] = []
             seen: set[str] = set()
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
+            for item in raw_candidates:
                 title = item.get("title")
                 lat = item.get("lat")
                 lon = item.get("lon")
                 if not isinstance(title, str) or len(title.strip()) < 2:
                     continue
                 clean_title = title.strip()[:140]
-                lowered_title = clean_title.casefold()
+                page_id = item.get("pageid")
+                desc = descriptions.get(page_id, "") if isinstance(page_id, int) else ""
+                combined_lower = f"{clean_title} {desc}".casefold()
                 if (
                     clean_title[:4].isdigit()
-                    or any(
-                        noise in lowered_title
-                        for noise in ("attack", "shooting", "murder", "election", "disaster", "protest")
-                    )
-                    or lowered_title in seen
+                    or any(noise in combined_lower for noise in _WIKI_NON_POI_MARKERS)
+                    or clean_title.casefold() in seen
                 ):
                     continue
-                seen.add(lowered_title)
+                seen.add(clean_title.casefold())
                 places.append(
                     LivePlace(
                         name=clean_title,
                         local_name=clean_title,
-                        category="attraction",
+                        category=_classify_wiki_category(clean_title, desc),
                         latitude=float(lat) if isinstance(lat, (int, float)) and not isinstance(lat, bool) else None,
                         longitude=float(lon) if isinstance(lon, (int, float)) and not isinstance(lon, bool) else None,
                         source="Wikipedia",
                     )
                 )
+                if len(places) >= 16:
+                    break
             return places
         except (httpx.HTTPError, TypeError, ValueError, ValidationError):
             return []
 
-    async def _overpass_accommodations(
+    @staticmethod
+    async def _fetch_wiki_descriptions(
+        client: httpx.AsyncClient, page_ids: list[str]
+    ) -> dict[int, str]:
+        if not page_ids:
+            return {}
+        try:
+            response = await client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "prop": "description",
+                    "pageids": "|".join(page_ids),
+                    "format": "json",
+                },
+                timeout=3.0,
+            )
+            response.raise_for_status()
+            pages = response.json().get("query", {}).get("pages", {})
+            if not isinstance(pages, dict):
+                return {}
+            out: dict[int, str] = {}
+            for key, page in pages.items():
+                if not isinstance(page, dict):
+                    continue
+                desc = page.get("description")
+                if isinstance(desc, str) and desc.strip():
+                    try:
+                        out[int(key)] = desc.strip()
+                    except ValueError:
+                        continue
+            return out
+        except (httpx.HTTPError, TypeError, ValueError):
+            return {}
+
+    async def get_accommodations(
         self, client: httpx.AsyncClient, latitude: float, longitude: float
     ) -> list[LivePlace]:
         query = self._overpass_query(

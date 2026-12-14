@@ -627,3 +627,143 @@ def test_collect_populates_free_guide_enrichments_and_nbu_uah() -> None:
 
     for source_name in ("Open-Meteo", "OpenStreetMap", "NBU", "Nager.Date", "REST Countries", "Wikipedia", "OSRM"):
         assert source_name in info.sources
+
+
+def test_geocoding_prefers_ukrainian_major_cities_and_flags_ambiguity() -> None:
+    forecast_date = (date.today() + timedelta(days=1)).isoformat()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "geocoding-api.open-meteo.com":
+            assert request.url.params["language"] == "uk"
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "name": "Одеса",
+                            "admin1": "Вільнюський повіт",
+                            "country": "Литва",
+                            "country_code": "LT",
+                            "feature_code": "PPL",
+                            "population": 120,
+                            "latitude": 54.68,
+                            "longitude": 25.27,
+                        },
+                        {
+                            "name": "Одеса",
+                            "admin1": "Одеська область",
+                            "country": "Україна",
+                            "country_code": "UA",
+                            "feature_code": "PPLA",
+                            "population": 1010537,
+                            "latitude": 46.4825,
+                            "longitude": 30.7233,
+                        },
+                        {
+                            "name": "Одеса",
+                            "admin1": "Техас",
+                            "country": "США",
+                            "country_code": "US",
+                            "feature_code": "PPLA2",
+                            "population": 114428,
+                            "latitude": 31.8457,
+                            "longitude": -102.3676,
+                        },
+                    ]
+                },
+            )
+        if request.url.host == "overpass-api.de":
+            return httpx.Response(
+                200,
+                json={
+                    "elements": [
+                        {
+                            "type": "node",
+                            "lat": 46.486,
+                            "lon": 30.741,
+                            "tags": {"name": "Одеський театр опери та балету", "tourism": "attraction"},
+                        }
+                    ]
+                },
+            )
+        if request.url.host == "api.open-meteo.com":
+            return httpx.Response(
+                200,
+                json={
+                    "daily": {
+                        "time": [forecast_date],
+                        "weather_code": [1],
+                        "temperature_2m_max": [16],
+                        "temperature_2m_min": [8],
+                        "precipitation_probability_max": [10],
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    service = LiveTravelService(httpx.MockTransport(handler))
+    payload = PlanRequest(
+        destination="Одеса",
+        start_date=forecast_date,
+        end_date=forecast_date,
+        currency="UAH",
+        budget=4000,
+        traveler_count=1,
+    )
+    info = asyncio.run(service.collect(payload))
+
+    assert info.country_code == "UA"
+    assert info.resolved_location == "Одеса, Одеська область, Україна"
+    assert info.geocoding_ambiguous is True
+    assert any("США" in alt for alt in info.location_alternatives)
+    assert info.places_source == "OpenStreetMap"
+    assert any("кількох країнах" in w for w in info.data_warnings)
+
+
+def test_wikipedia_places_filters_noise_and_assigns_categories() -> None:
+    from tripplanner.services.live_travel.places import PlacesClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "en.wikipedia.org":
+            if request.url.params.get("list") == "geosearch":
+                return httpx.Response(
+                    200,
+                    json={
+                        "query": {
+                            "geosearch": [
+                                {"pageid": 1, "title": "1st arrondissement of Paris", "lat": 48.86, "lon": 2.34},
+                                {"pageid": 2, "title": "Louvre Museum", "lat": 48.8606, "lon": 2.3376},
+                                {"pageid": 3, "title": "Jardin des Tuileries", "lat": 48.8635, "lon": 2.3275},
+                                {"pageid": 4, "title": "Siege of Paris (1870-1871)", "lat": 48.85, "lon": 2.35},
+                                {"pageid": 5, "title": "Tramways in Paris", "lat": 48.85, "lon": 2.36},
+                            ]
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "query": {
+                        "pages": {
+                            "1": {"description": "administrative division in Paris, France"},
+                            "2": {"description": "national art museum in Paris, France"},
+                            "3": {"description": "public garden in Paris"},
+                            "4": {"description": "1870 military conflict"},
+                            "5": {"description": "public transport network"},
+                        }
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    async def run() -> list:
+        client_obj = PlacesClient(allow_wikipedia_fallback=True)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await client_obj._wikipedia_geosearch_places(c, 48.86, 2.34)
+
+    places = asyncio.run(run())
+    names = [p.name for p in places]
+    cats = {p.name: p.category for p in places}
+    assert names == ["Louvre Museum", "Jardin des Tuileries"]
+    assert cats["Louvre Museum"] == "museum"
+    assert cats["Jardin des Tuileries"] == "park"

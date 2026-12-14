@@ -11,8 +11,10 @@ from tripplanner.models import ClimateSummary, WeatherDay
 from tripplanner.services.live_travel.helpers import _validate_coordinates
 
 
-class WeatherMixin:
-    async def _weather(
+class WeatherClient:
+    """Fetches daily weather forecasts and historical climate summaries from Open-Meteo."""
+
+    async def get_weather(
         self,
         client: httpx.AsyncClient,
         latitude: float,
@@ -88,7 +90,7 @@ class WeatherMixin:
         except (httpx.HTTPError, KeyError, TypeError, ValueError, ValidationError, OverflowError):
             return [], False
 
-    async def _climate_summary(
+    async def get_climate_summary(
         self,
         client: httpx.AsyncClient,
         latitude: float,

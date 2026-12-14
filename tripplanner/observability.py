@@ -135,6 +135,16 @@ _EVENTS: dict[str, tuple[str, dict[str, str]]] = {
         "worker_ready",
         {},
     ),
+    "Live travel fallback used": (
+        "live_travel_fallback_used",
+        {
+            "geocoder": "code",
+            "places_source": "code",
+            "fallback_reason": "code",
+            "geocoding_ambiguous": "bool",
+            "candidates_count": "int",
+        },
+    ),
 }
 
 _SAFE_STAGES = {
@@ -164,7 +174,12 @@ _FIELD_PATTERNS = {
     "exception_type": re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z"),
     "model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{1,79}\Z"),
 }
-_SAFE_CONTEXT_LAYERS = {"trip", "preferences.interests", "preferences.constraints"}
+_SAFE_CONTEXT_LAYERS = {
+    "trip",
+    "live_information",
+    "preferences.interests",
+    "preferences.constraints",
+}
 _SAFE_EVENT_JSONL = "_tripplanner_safe_event_jsonl"
 
 

@@ -298,6 +298,12 @@ class LiveTravelInfo(StrictModel):
     attractions: list[LivePlace] = Field(default_factory=list)
     accommodations: list[LivePlace] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
+    resolved_location: str | None = Field(default=None, max_length=160)
+    geocoder: Literal["open-meteo", "nominatim", "coordinates", "offline-guide"] | None = None
+    geocoding_ambiguous: bool = False
+    location_alternatives: list[str] = Field(default_factory=list, max_length=5)
+    places_source: Literal["OpenStreetMap", "Wikipedia", "Offline guide", "Mixed", "None"] | None = None
+    data_warnings: list[str] = Field(default_factory=list, max_length=6)
 
 
 class GooglePlace(StrictModel):

@@ -99,6 +99,89 @@ export function createPlanRenderer({
       origin.textContent = `Виїзд із ${plan.origin}`;
       overview.append(origin);
     }
+    if (plan.live_info) {
+      const live = plan.live_info;
+      const sourceLabels = {
+        OpenStreetMap: "OpenStreetMap (Overpass)",
+        Wikipedia: "Wikipedia (резервний геопошук)",
+        "Offline guide": "Вбудований офлайн-довідник",
+        Mixed: "OpenStreetMap + довідник",
+        None: "Перевірені точки не знайдені"
+      };
+      const verification = document.createElement("div");
+      verification.className = "live-data-banner";
+      if (live.geocoding_ambiguous || (Array.isArray(live.data_warnings) && live.data_warnings.length)) {
+        verification.classList.add("is-warning");
+      }
+      const metaParts = [];
+      if (live.resolved_location || live.country_code) {
+        const locLabel = live.resolved_location || plan.destination;
+        const countrySuffix = live.country_code && !locLabel.includes(live.country_code)
+          ? ` (${live.country_code})`
+          : "";
+        metaParts.push(`Локація: ${locLabel}${countrySuffix}`);
+      }
+      if (live.places_source) {
+        metaParts.push(`Джерело місць: ${sourceLabels[live.places_source] || live.places_source}`);
+      }
+      if (metaParts.length) {
+        const line = document.createElement("p");
+        line.className = "live-data-meta";
+        line.textContent = metaParts.join(" · ");
+        verification.append(line);
+      }
+      if (Array.isArray(live.data_warnings) && live.data_warnings.length) {
+        for (const warnText of live.data_warnings) {
+          const warn = document.createElement("p");
+          warn.className = "live-data-warning";
+          warn.textContent = warnText;
+          verification.append(warn);
+        }
+      }
+      if (live.geocoding_ambiguous || live.places_source === "Wikipedia" || live.places_source === "None") {
+        const altRow = document.createElement("div");
+        altRow.className = "live-data-actions";
+        if (Array.isArray(live.location_alternatives) && live.location_alternatives.length) {
+          const altHint = document.createElement("span");
+          altHint.className = "hint";
+          altHint.textContent = "Інші варіанти міста:";
+          altRow.append(altHint);
+          for (const alt of live.location_alternatives.slice(0, 3)) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "choice-chip";
+            btn.textContent = alt;
+            btn.addEventListener("click", () => {
+              const destField = document.querySelector("#destination");
+              if (destField) {
+                destField.value = alt;
+                destField.dispatchEvent(new Event("input", {bubbles: true}));
+                destField.dispatchEvent(new Event("change", {bubbles: true}));
+              }
+              navigateTo("/new");
+            });
+            altRow.append(btn);
+          }
+        }
+        const refineBtn = document.createElement("button");
+        refineBtn.type = "button";
+        refineBtn.className = "button secondary small";
+        refineBtn.textContent = "Підтвердити / змінити місто";
+        refineBtn.addEventListener("click", () => {
+          const destField = document.querySelector("#destination");
+          if (destField && !destField.value.trim()) {
+            destField.value = plan.destination;
+            destField.dispatchEvent(new Event("input", {bubbles: true}));
+          }
+          navigateTo("/new");
+        });
+        altRow.append(refineBtn);
+        verification.append(altRow);
+      }
+      if (verification.childElementCount > 0) {
+        overview.append(verification);
+      }
+    }
     target.append(overview);
     const priceNote = document.createElement("p");
     priceNote.className = "plan-disclaimer";

@@ -29,8 +29,10 @@ from tripplanner.services.live_travel.helpers import (
 logger = logging.getLogger("tripplanner.live_travel")
 
 
-class EnrichmentMixin:
-    async def _currency_conversion(
+class EnrichmentClient:
+    """Collects currency rates, country metadata, public holidays, city overview, and walking estimate."""
+
+    async def get_currency_conversion(
         self,
         client: httpx.AsyncClient,
         request: PlanRequest,
@@ -151,7 +153,7 @@ class EnrichmentMixin:
         ):
             return None
 
-    async def _country_details(
+    async def get_country_details(
         self, client: httpx.AsyncClient, country_code: str | None
     ) -> tuple[str | None, CountryGuide | None]:
         if country_code is None:
@@ -243,7 +245,7 @@ class EnrichmentMixin:
             driving_side=side,
         )
 
-    async def _public_holidays(
+    async def get_public_holidays(
         self,
         client: httpx.AsyncClient,
         country_code: str | None,
@@ -296,7 +298,7 @@ class EnrichmentMixin:
                 continue
         return holidays[:10]
 
-    async def _city_summary(
+    async def get_city_summary(
         self, client: httpx.AsyncClient, destination: str
     ) -> CitySummary | None:
         if _coordinates_from_query(destination) is not None:
@@ -361,7 +363,7 @@ class EnrichmentMixin:
                 continue
         return None
 
-    async def _walking_estimate(
+    async def get_walking_estimate(
         self, client: httpx.AsyncClient, places: list[LivePlace]
     ) -> WalkingEstimate | None:
         stops = [

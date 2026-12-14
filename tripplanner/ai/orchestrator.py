@@ -90,7 +90,17 @@ class PlanOrchestrator:
             live_info.model_dump(
                 mode="json",
                 exclude_none=True,
-                exclude={"city_summary", "country_info", "walking_estimate"},
+                exclude={
+                    "city_summary",
+                    "country_info",
+                    "walking_estimate",
+                    "resolved_location",
+                    "geocoder",
+                    "geocoding_ambiguous",
+                    "location_alternatives",
+                    "places_source",
+                    "data_warnings",
+                },
             )
             if live_info
             else None
